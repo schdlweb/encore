@@ -11,6 +11,19 @@ set -euo pipefail
 cd "${0:A:h}/.."
 export DEVELOPER_DIR=/Library/Developer/CommandLineTools
 REPO=schdlweb/encore
+# Releases always go out as schdlweb, whichever gh account is active. The remote's URL
+# names schdlweb too (https://schdlweb@github.com/…), so the push uses that account.
+GH_ACCOUNT=schdlweb
+if ! GH_TOKEN=$(gh auth token --user $GH_ACCOUNT 2>/dev/null) || [[ -z $GH_TOKEN ]]; then
+  echo "gh isn't logged in as $GH_ACCOUNT; run: gh auth login (and pick $GH_ACCOUNT)" >&2
+  exit 1
+fi
+export GH_TOKEN
+if [[ $(git remote get-url origin) != https://$GH_ACCOUNT@github.com/* ]]; then
+  echo "origin should be https://$GH_ACCOUNT@github.com/$REPO.git so the push goes out as $GH_ACCOUNT:" >&2
+  echo "  git remote set-url origin https://$GH_ACCOUNT@github.com/$REPO.git" >&2
+  exit 1
+fi
 
 current=$(cat VERSION)
 if ! [[ $current =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]]; then echo "VERSION isn't a version: $current" >&2; exit 1; fi
