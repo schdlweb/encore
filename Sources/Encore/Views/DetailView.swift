@@ -158,7 +158,7 @@ struct DetailView: View {
 
                     Menu {
                         if meta.isSeriesLike, !meta.videos.isEmpty {
-                            let regular = meta.videos.filter { ($0.season ?? 1) > 0 && ($0.released ?? .distantPast) <= .now }
+                            let regular = meta.videos.filter { ($0.season ?? 1) > 0 && $0.hasAired() }
                             Button("Mark Show as Watched") { app.setWatched(meta, videos: regular, watched: true) }
                             Button("Mark Show as Unwatched") { app.setWatched(meta, videos: meta.videos, watched: false) }
                             Divider()

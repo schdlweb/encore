@@ -25,7 +25,7 @@ extension AppState {
                     let now = Date()
                     let newEpisode = self.newEpisode(of: meta, now: now)
                     let next = meta.videos
-                        .filter { ($0.season ?? 1) > 0 && ($0.released ?? .distantPast) > now }
+                        .filter { ($0.season ?? 1) > 0 && !$0.hasAired(now: now) }
                         .min { ($0.released ?? .distantFuture) < ($1.released ?? .distantFuture) }
                     guard let next else { return (nil, newEpisode, nil) }
                     let lengths = await DiscoveryService.episodeDetails(for: meta)
@@ -59,7 +59,7 @@ extension AppState {
         guard let e = watch.entry(for: meta.id), e.isFinished,
               let last = meta.videos.first(where: { $0.id == e.videoId }),
               let next = nextVideo(in: meta, after: last),
-              let aired = next.released, aired <= now, aired > e.updatedAt,
+              let aired = next.released, next.hasAired(now: now), aired > e.updatedAt,
               !watch.isWatched(next.id) else { return nil }
         return WatchEntry(title: SavedTitle(meta), videoId: next.id, season: next.season, episode: next.episode,
                           episodeTitle: next.title.isEmpty ? nil : next.title, episodeThumbnail: next.thumbnail,

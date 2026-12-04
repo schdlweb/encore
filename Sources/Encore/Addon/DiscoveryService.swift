@@ -316,6 +316,74 @@ enum DiscoveryService {
         return (try? JSONDecoder().decode(ARMIds.self, from: data))?.imdb
     }
 
+    // MARK: Anime air times
+
+    /// Exact air times ("tt…:season:episode" → time) for an anime's current episodes, from
+    /// AniList's broadcast schedule. Episode listings often give the Japanese local time
+    /// labelled as UTC (Firefly Wedding: 23:30 in Japan listed as 23:30 UTC, nine hours
+    /// late), so an episode that's out showed as coming soon. Only seasons with an episode
+    /// in the last two weeks or still to come are looked up. Whether it's anime at all is
+    /// ARM's call: the addon's genres often don't say (Firefly Wedding: History, Romance).
+    static func animeAirTimes(for meta: Meta, now: Date = .now) async -> [String: Date] {
+        guard meta.isSeriesLike, let imdb = meta.imdbId, meta.id.hasPrefix("tt") else { return [:] }
+        let current = Set(meta.videos.compactMap { v -> Int? in
+            guard let s = v.season, s > 0, let r = v.released, r > now.addingTimeInterval(-14 * 86400) else { return nil }
+            return s
+        })
+        guard !current.isEmpty else { return [:] }
+        let seasons = await animeSeasons(imdb: imdb).filter { current.contains($0.key) }
+        var out: [String: Date] = [:]
+        for (season, mal) in seasons {
+            let schedule = await airingSchedule(mal: mal)
+            out.merge(correctedAirTimes(videos: meta.videos, season: season, schedule: schedule)) { a, _ in a }
+        }
+        return out
+    }
+
+    /// The schedule's times for one season's episodes, where they differ from the listed
+    /// ones. Only a correction of under two days is taken: a bigger gap means the
+    /// numbering doesn't line up (a season split in two), not a wrong time zone.
+    static func correctedAirTimes(videos: [Video], season: Int, schedule: [Int: Date]) -> [String: Date] {
+        var out: [String: Date] = [:]
+        for v in videos where v.season == season {
+            guard let e = v.episode, let exact = schedule[e], let listed = v.released,
+                  exact != listed, abs(exact.timeIntervalSince(listed)) < 2 * 86400 else { continue }
+            out[v.id] = exact
+        }
+        return out
+    }
+
+    private struct AniListSchedule: Decodable {
+        struct Node: Decodable { var episode: Int; var airingAt: Double }
+        struct Page: Decodable { var nodes: [Node] }
+        struct M: Decodable { var airingSchedule: Page? }
+        struct D: Decodable { var Media: M? }
+        var data: D?
+    }
+
+    private static let scheduleCache = ScheduleCache()
+    private actor ScheduleCache {
+        /// Kept six hours: schedules move now and then (a delayed episode).
+        var store: [Int: (schedule: [Int: Date], at: Date)] = [:]
+        func get(_ mal: Int) -> [Int: Date]? {
+            guard let hit = store[mal], Date().timeIntervalSince(hit.at) < 6 * 3600 else { return nil }
+            return hit.schedule
+        }
+        func set(_ mal: Int, _ v: [Int: Date]) { store[mal] = (v, Date()) }
+    }
+
+    /// Episode number → broadcast time, for one AniList entry (by MAL id).
+    private static func airingSchedule(mal: Int) async -> [Int: Date] {
+        if let hit = await scheduleCache.get(mal) { return hit }
+        let query = "query ($mal: Int) { Media(idMal: $mal, type: ANIME) { airingSchedule(perPage: 100) { nodes { episode airingAt } } } }"
+        guard let r: AniListSchedule = await anilist(query, ["mal": mal]),
+              let nodes = r.data?.Media?.airingSchedule?.nodes else { return [:] }
+        var schedule: [Int: Date] = [:]
+        for n in nodes { schedule[n.episode] = Date(timeIntervalSince1970: n.airingAt) }
+        await scheduleCache.set(mal, schedule)
+        return schedule
+    }
+
     // MARK: Episode lengths
 
     /// Per-episode extras the addon doesn't give: length in minutes, a summary, and a

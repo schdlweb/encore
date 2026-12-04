@@ -131,7 +131,7 @@ struct UpcomingCard: View {
     }
 
     /// Out already (it can air while the row is on screen): only then is its length known.
-    private var aired: Bool { (item.video.released ?? .distantFuture) <= .now }
+    private var aired: Bool { item.video.released != nil && item.video.hasAired() }
 
     /// "Today", "Tomorrow", "Friday" within a week, else "Oct 24".
     private var airs: String {

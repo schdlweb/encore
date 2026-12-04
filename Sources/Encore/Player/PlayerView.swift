@@ -144,7 +144,7 @@ struct PlayerView: View {
     /// Next button or auto-advance. No air date counts as aired.
     var nextVideo: Video? {
         guard let next = app.nextVideo(in: request.meta, after: request.video) else { return nil }
-        return (next.released ?? .distantPast) <= .now ? next : nil
+        return next.hasAired() ? next : nil
     }
 
     var body: some View {

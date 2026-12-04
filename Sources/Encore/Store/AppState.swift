@@ -442,7 +442,11 @@ final class AppState {
             }
             // The addon names some titles by their original title; IMDb's is the English one.
             if let t = await title { full.name = t }
-            let merged = await addingMissingAnimeSeasons(preview?.merged(with: full) ?? full)
+            var merged = await addingMissingAnimeSeasons(preview?.merged(with: full) ?? full)
+            // Anime episodes' real broadcast times; the details shouldn't wait long for them.
+            let found = merged
+            let airTimes = await withinTime(3, fallback: [String: Date]()) { await DiscoveryService.animeAirTimes(for: found) }
+            for i in merged.videos.indices { if let t = airTimes[merged.videos[i].id] { merged.videos[i].released = t } }
             metaCache[id] = (merged, Date())
             return merged
         }

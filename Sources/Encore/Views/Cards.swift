@@ -202,7 +202,7 @@ struct EpisodeCard: View {
                 ZStack(alignment: .bottomLeading) {
                     // Placeholder underneath: the show's art, dimmed, with the episode number.
                     // The still covers it once (and if) it loads.
-                    EpisodePlaceholder(art: fallbackImage, label: placeholderLabel, upcoming: (video.released ?? .distantPast) > .now)
+                    EpisodePlaceholder(art: fallbackImage, label: placeholderLabel, upcoming: progress == 0 && !video.hasAired())
                     RemoteImage(url: video.thumbnail ?? stillFallback, maxPixel: 640, fallbackURL: video.thumbnail == nil ? nil : stillFallback, showsEmpty: false)
                         .frame(width: 280, height: 158)
                     // Partly watched: a progress bar. Watched: just the checkmark.
@@ -315,10 +315,10 @@ extension String {
 /// length is only a guess until then, so it's left out).
 func episodeFacts(_ video: Video, runtime: Int?) -> String? {
     var parts: [String] = []
-    if let runtime, runtime > 0, (video.released ?? .distantPast) <= .now { parts.append(runtime >= 60 ? "\(runtime / 60)h \(runtime % 60)m" : "\(runtime)m") }
+    if let runtime, runtime > 0, video.hasAired() { parts.append(runtime >= 60 ? "\(runtime / 60)h \(runtime % 60)m" : "\(runtime)m") }
     if let date = video.released {
         let f = DateFormatter()
-        if date > .now {
+        if !video.hasAired() {
             f.dateFormat = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year) ? "EEE, MMM d" : "MMM d, yyyy"
             parts.append("Airs " + f.string(from: date) + " · " + daysUntil(date))
         } else {

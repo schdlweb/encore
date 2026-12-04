@@ -205,6 +205,12 @@ struct Video: Decodable, Hashable, Identifiable {
 }
 
 extension Video {
+    /// Out already: its air time has passed. No air date counts as out.
+    func hasAired(now: Date = .now) -> Bool {
+        guard let released else { return true }
+        return released <= now
+    }
+
     /// For an entry whose metahub artwork names a different season than the entry itself,
     /// the same video re-labelled with the artwork's season and episode.
     func refiledByArtwork() -> Video {

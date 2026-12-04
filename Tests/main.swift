@@ -280,6 +280,28 @@ section("AddonClient manifest URLs") {
     expect((try? AddonClient(manifestURL: "not a url")) == nil, "junk is refused")
 }
 
+section("Episode air dates") {
+    func video(_ released: String?) -> Video {
+        decode(released.map { #"{"id":"tt1:1:9","released":"\#($0)"}"# } ?? #"{"id":"tt1:1:9"}"#)
+    }
+    let now = parseISODate("2026-12-04T21:26:00Z")!
+    expect(!video("2026-12-04T23:30:00.000Z").hasAired(now: now), "later today hasn't aired yet")
+    expect(video("2026-12-04T14:30:00.000Z").hasAired(now: now), "earlier today has")
+    expect(video(nil).hasAired(now: now), "no air date counts as out")
+
+    // AniList's broadcast times replace listed ones that are off by a time zone.
+    func ep(_ e: Int, _ released: String, season: Int = 1) -> Video {
+        decode(#"{"id":"tt1:\#(season):\#(e)","season":\#(season),"episode":\#(e),"released":"\#(released)"}"#)
+    }
+    let schedule = [9: parseISODate("2026-12-04T14:30:00Z")!, 10: parseISODate("2026-12-11T14:30:00Z")!,
+                    11: parseISODate("2027-03-01T14:30:00Z")!]
+    let fixed = DiscoveryService.correctedAirTimes(
+        videos: [ep(9, "2026-12-04T23:30:00Z"), ep(10, "2026-12-11T14:30:00Z"), ep(11, "2026-12-18T23:30:00Z"),
+                 ep(9, "2026-12-04T23:30:00Z", season: 2)],
+        season: 1, schedule: schedule)
+    expectEqual(fixed, ["tt1:1:9": parseISODate("2026-12-04T14:30:00Z")!], "only the wrong time, within two days, in that season")
+}
+
 section("AIOStreams error stand-ins") {
     var stub = Meta(id: "x", type: "movie", name: "[❌] AIOMetadata")
     stub.description = "429 - Too Many Requests"
