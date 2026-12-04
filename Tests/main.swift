@@ -357,6 +357,20 @@ section("DiskStore") {
         expectEqual(second.continueWatching.count, 1, "Continue Watching")
         expectEqual(second.watchHistory.count, 1, "history logged once per video")
 
+        // Opening an episode and closing it within 30 s.
+        let brief = WatchStore(directory: tempDir())
+        brief.record(entry("tt1:1:3", position: 400))
+        brief.record(entry("tt1:1:8", position: 6))
+        expectEqual(brief.entry(for: "tt1")?.videoId, "tt1:1:3", "a brief look at another episode keeps the one in progress")
+        brief.record(entry("tt1:1:3", position: 1000))
+        brief.record(entry("tt1:1:4", position: 6))
+        expectEqual(brief.entry(for: "tt1")?.videoId, "tt1:1:4", "after finishing one, the next episode takes its place")
+        expectEqual(brief.continueWatching.map(\.videoId), ["tt1:1:4"], "and stays in Continue Watching though barely started")
+        brief.record(entry("tt1:1:9", position: 6))
+        expect(brief.continueWatching.isEmpty, "a barely started episode after an unwatched one doesn't count")
+        expectEqual(WatchStore.previousEpisodeId("tt1:2:5"), "tt1:2:4", "previous episode")
+        expect(WatchStore.previousEpisodeId("tt1:2:1") == nil && WatchStore.previousEpisodeId("tt1") == nil, "none before a first episode or for a movie")
+
         // A library that can't be read: Encore starts empty, but the file isn't lost.
         let library = dir.appendingPathComponent("library.json")
         let original = try Data(contentsOf: library)

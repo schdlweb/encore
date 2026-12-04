@@ -250,7 +250,7 @@ final class WatchStore {
     private(set) var favoriteIds: Set<String> = []
 
     private func refreshPosterState() {
-        let progress = Set(disk.entries.values.filter { $0.position > 30 && !$0.isFinished }.map(\.title.id))
+        let progress = Set(disk.entries.values.filter(isContinuing).map(\.title.id))
         if progress != inProgressIds { inProgressIds = progress }
         let favs = Set(disk.favorites.map(\.id))
         if favs != favoriteIds { favoriteIds = favs }
@@ -265,8 +265,26 @@ final class WatchStore {
 
     var continueWatching: [WatchEntry] {
         disk.entries.values
-            .filter { $0.position > 30 && !$0.isFinished && !stats.dropped.contains($0.title.id) }
+            .filter { isContinuing($0) && !stats.dropped.contains($0.title.id) }
             .sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    /// Past the first 30 s and not finished. Or an episode opened right after finishing
+    /// the one before it: you're keeping up with the show, and closing the next episode a
+    /// few seconds in shouldn't drop the show from Continue Watching.
+    private func isContinuing(_ e: WatchEntry) -> Bool {
+        guard !e.isFinished else { return false }
+        if e.position > 30 { return true }
+        guard let previous = Self.previousEpisodeId(e.videoId) else { return false }
+        return (disk.progress[previous] ?? 0) > 0.92
+    }
+
+    /// "tt1:2:5" → "tt1:2:4"; nil for a first episode or a movie.
+    static func previousEpisodeId(_ videoId: String) -> String? {
+        var parts = videoId.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count >= 3, let episode = Int(parts[parts.count - 1]), episode > 1 else { return nil }
+        parts[parts.count - 1] = String(episode - 1)
+        return parts.joined(separator: ":")
     }
 
     var history: [WatchEntry] {
@@ -287,7 +305,12 @@ final class WatchStore {
     }
 
     func record(_ entry: WatchEntry) {
-        let isNewVideo = disk.entries[entry.title.id]?.videoId != entry.videoId
+        let current = disk.entries[entry.title.id]
+        // Another episode opened and closed within 30 s doesn't take the place of the one
+        // in progress (it would have dropped the show from Continue Watching).
+        if let current, current.videoId != entry.videoId, current.position > 30, !current.isFinished,
+           entry.position <= 30 { return }
+        let isNewVideo = current?.videoId != entry.videoId
         disk.entries[entry.title.id] = entry
         disk.progress[entry.videoId] = entry.progress
         disk.removed[entry.title.id] = nil
