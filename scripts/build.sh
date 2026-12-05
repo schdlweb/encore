@@ -49,6 +49,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 
+# Encore Sans, the "Clean" subtitle style's font (scripts/encore-sans), and its license.
+mkdir -p "$APP/Contents/Resources/Fonts"
+cp Resources/Fonts/*.ttf Resources/Fonts/OFL.txt "$APP/Contents/Resources/Fonts/"
+
 xattr -cr "$APP"
 codesign --force --sign - "$APP"
 mkdir -p "$OUT"

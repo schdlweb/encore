@@ -41,6 +41,19 @@ enum SubtitleSize: Double, CaseIterable, Identifiable {
     }
 }
 
+/// How subtitles are drawn: plain ones (SRT, WebVTT) entirely, and the dialogue of
+/// styled ones (ASS); signs, songs and other styles keep the release's own look.
+enum SubtitleStyle: String, CaseIterable, Identifiable {
+    case standard, clean
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .standard: "SF Pro (default)"
+        case .clean: "Encore Sans"
+        }
+    }
+}
+
 /// User preferences, persisted to UserDefaults on every change.
 @Observable
 @MainActor
@@ -63,6 +76,7 @@ final class Settings {
     var preferredSubtitleLanguages: String { didSet { d.set(preferredSubtitleLanguages, forKey: "slang") } }
     var subtitlesOnByDefault: Bool { didSet { d.set(subtitlesOnByDefault, forKey: "subsOn") } }
     var subtitleSize: SubtitleSize { didSet { d.set(subtitleSize.rawValue, forKey: "subSize") } }
+    var subtitleStyle: SubtitleStyle { didSet { d.set(subtitleStyle.rawValue, forKey: "subStyle") } }
     /// How many of the addon's subtitles to add per video: 0 = none, `Int.max` = all.
     var addonSubtitleLimit: Int { didSet { d.set(addonSubtitleLimit, forKey: "addonSubLimit") } }
     var autoplayNext: Bool { didSet { d.set(autoplayNext, forKey: "autoplayNext") } }
@@ -98,6 +112,7 @@ final class Settings {
         preferredSubtitleLanguages = d.string(forKey: "slang") ?? "en,eng"
         subtitlesOnByDefault = d.object(forKey: "subsOn") as? Bool ?? true
         subtitleSize = SubtitleSize(rawValue: d.double(forKey: "subSize")) ?? .medium
+        subtitleStyle = SubtitleStyle(rawValue: d.string(forKey: "subStyle") ?? "") ?? .standard
         addonSubtitleLimit = d.object(forKey: "addonSubLimit") as? Int ?? 8
         autoplayNext = d.object(forKey: "autoplayNext") as? Bool ?? true
         skipInterval = d.object(forKey: "skipInterval") as? Int ?? 10

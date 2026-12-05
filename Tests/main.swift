@@ -52,6 +52,14 @@ func files(in dir: URL) -> [String] {
 
 // MARK: Versions and checksums
 
+section("Caption placement") {
+    expect(MPVController.subtitleMargin(covered: 0, height: 900) == MPVController.restingSubtitleMargin, "nothing covering: at rest")
+    expect(MPVController.subtitleMargin(covered: 110, height: 720) == 110, "110 pt of a 720 pt view: 110 units")
+    expect(MPVController.subtitleMargin(covered: 110, height: 1440) == 55, "scales with the view")
+    expect(MPVController.subtitleMargin(covered: 110, height: 3000) == MPVController.restingSubtitleMargin, "never below rest")
+    expect(MPVController.subtitleMargin(covered: 110, height: 0) == MPVController.restingSubtitleMargin, "no height yet: at rest")
+}
+
 section("Updater.isNewer") {
     expect(Updater.isNewer("1.10.0", than: "1.9.2"), "1.10.0 > 1.9.2")
     expect(!Updater.isNewer("1.9.2", than: "1.10.0"), "1.9.2 < 1.10.0")

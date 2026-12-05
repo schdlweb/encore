@@ -68,6 +68,8 @@ struct PlayerView: View {
     @State var player: MPVController?
     @State var stream: StreamItem
     @State var controlsVisible = true
+    /// The player's height in points, for placing captions above the controls.
+    @State var viewHeight: Double = 0
     /// A player menu (speed, source, audio, subtitles) is open: never auto-hide under it,
     /// or the menu loses its button and the pick is dropped.
     @State var menuOpen = false
@@ -215,6 +217,16 @@ struct PlayerView: View {
         .task { await housekeeping() }
         // The next episode didn't start (or that was cancelled): the buttons work again.
         .onChange(of: app.playStatus?.phase) { _, phase in if phase != .working { advancing = false } }
+        // Captions move up out of the controls' way while they show, and back down after.
+        .onChange(of: controlsVisible) { placeSubtitles() }
+        .onGeometryChange(for: Double.self) { $0.size.height } action: { viewHeight = $0; placeSubtitles() }
+    }
+
+    /// How much of the bottom the controls take while they show: the bar and a little air.
+    static let controlsCover: Double = 110
+
+    func placeSubtitles() {
+        player?.placeSubtitles(covered: controlsVisible ? Self.controlsCover : 0, height: viewHeight)
     }
 
     // MARK: Lifecycle
@@ -223,6 +235,7 @@ struct PlayerView: View {
         focused = true
         let p = MPVController(settings: app.settings)
         player = p
+        placeSubtitles()
         let skip = Double(app.settings.skipInterval)
         nowPlaying = NowPlaying(
             title: request.title, subtitle: request.video.map { _ in request.subtitle ?? "" },

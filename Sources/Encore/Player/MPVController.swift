@@ -127,8 +127,12 @@ final class MPVController {
     /// The live player, for the test hooks.
     @ObservationIgnored static weak var current: MPVController?
 
+    /// The caption style this player was made with (its options are set once, at creation).
+    @ObservationIgnored private var subtitleStyle: SubtitleStyle = .standard
+
     init(settings: Settings) {
         defer { Self.current = self }
+        subtitleStyle = settings.subtitleStyle
         guard let handle = mpv_create() else {
             problem = .engineFailed
             return
@@ -191,9 +195,30 @@ final class MPVController {
         opt("subs-with-matching-audio", "yes")
         opt("subs-fallback", "default")
         opt("sub-scale", String(settings.subtitleSize.rawValue))
-        opt("sub-font", "SF Pro Display")
-        opt("sub-border-size", "2.5")
-        opt("sub-shadow-offset", "1")
+        switch settings.subtitleStyle {
+        case .standard:
+            opt("sub-font", "SF Pro Display")
+            opt("sub-border-size", "2.5")
+            opt("sub-shadow-offset", "1")
+        case .clean:
+            // White, not bold, no outline to speak of: a barely-there edge and a light,
+            // slightly soft drop shadow, just enough to keep it readable on bright scenes.
+            let font = Self.cleanFont
+            if let dir = Self.bundledFontsDir { opt("sub-fonts-dir", dir.path) }
+            opt("sub-font", font)
+            opt("sub-bold", "no")
+            opt("sub-color", "#FFFFFFFF")
+            opt("sub-border-color", "#26000000")
+            opt("sub-border-size", "0.8")
+            opt("sub-shadow-color", "#4D000000")
+            opt("sub-shadow-offset", "0.8")
+            opt("sub-blur", "0.8")
+            opt("sub-margin-y", String(Int(Self.restingSubtitleMargin)))
+            // Styled subtitles: only the dialogue styles (by their usual names) change;
+            // signs, songs and karaoke keep the release's fonts.
+            opt("sub-ass-style-overrides", Self.dialogueStyles
+                .flatMap { ["\($0).Fontname=\(font)", "\($0).Bold=0"] }.joined(separator: ","))
+        }
         opt("sub-ass-override", "scale")
 
         mpv_request_log_messages(handle, "error")
@@ -218,6 +243,18 @@ final class MPVController {
             c.eventQueue.async { c.drainEvents() }
         }, me)
     }
+
+    /// The app's own subtitle fonts (Encore Sans), if this copy has them.
+    static var bundledFontsDir: URL? {
+        guard let dir = Bundle.main.resourceURL?.appendingPathComponent("Fonts"),
+              FileManager.default.fileExists(atPath: dir.appendingPathComponent("EncoreSans-Regular.ttf").path) else { return nil }
+        return dir
+    }
+    /// The "Encore Sans" subtitle style's font: Encore Sans (scripts/encore-sans), bundled with the
+    /// app; Helvetica Neue for a bare build without it.
+    static var cleanFont: String { bundledFontsDir == nil ? "Helvetica Neue" : "Encore Sans" }
+    /// What styled subtitles usually call their dialogue style.
+    static let dialogueStyles = ["Default", "Main", "Dialogue", "Dialog"]
 
     /// ~/Library/Caches/Encore/Stream: where the disk buffer lives (emptied when playback stops).
     static let diskCacheDir: URL = {
@@ -543,6 +580,27 @@ final class MPVController {
         updateDisplayAwake()
         nonisolated(unsafe) let dying = handle
         eventQueue.async { mpv_terminate_destroy(dying) }
+    }
+
+    // MARK: Caption placement
+
+    /// Encore Sans captions sit where streaming apps put them: up inside the picture, about
+    /// 7.5% of the height from the bottom (mpv's own 3% landed on the letterbox edge).
+    /// In mpv's units: a 720-high frame, scaled to the window.
+    nonisolated static let restingSubtitleMargin: Double = 54
+
+    /// mpv's sub-margin-y that keeps captions `covered` points above the bottom of a view
+    /// `height` points tall, or at rest when nothing covers them.
+    nonisolated static func subtitleMargin(covered: Double, height: Double) -> Double {
+        guard height > 0 else { return restingSubtitleMargin }
+        return max(restingSubtitleMargin, (covered / height * 720).rounded())
+    }
+
+    /// Lifts Encore Sans captions above the playback controls while they show (`covered` is
+    /// how much of the bottom they take), and lets them back down after. SF Pro stays put.
+    func placeSubtitles(covered: Double, height: Double) {
+        guard subtitleStyle == .clean else { return }
+        setAsync("sub-margin-y", String(Int(Self.subtitleMargin(covered: covered, height: height))))
     }
 
     // MARK: libmpv plumbing
