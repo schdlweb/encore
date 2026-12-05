@@ -147,7 +147,11 @@ final class Updater {
             p.arguments = ["-c", script, "encore-update", String(ProcessInfo.processInfo.processIdentifier),
                            target.path, newApp.path, work.path]
             try p.run()
-            NSApp.terminate(nil)
+            // Not terminate(nil) from here: this runs as a main-actor task, and quitting
+            // waits for the library save (another main-actor task) that can't start until
+            // this one ends, so Encore never quit and "Installing update…" spun forever.
+            // From the run loop's next pass instead, the way ⌘Q arrives.
+            NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
         } catch {
             state = .failed("Update failed: \(error.localizedDescription)")
         }
