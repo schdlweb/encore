@@ -57,8 +57,16 @@ struct HomeView: View {
             .scrollIndicators(.never)
         }
         .task {
+            // Settings or your history may have changed while Home was away.
+            app.deriveHeroes()
             await app.loadUpcoming()
             if app.settings.showRecommendations { await app.loadRecommendations() }
+        }
+        // Turned off: the personal picks leave the hero at once. Turned on: they come back
+        // (built now if they never were).
+        .onChange(of: app.settings.showRecommendations) { _, on in
+            app.deriveHeroes()
+            if on { Task { await app.loadRecommendations(); await app.refreshHeroPicks() } }
         }
     }
 }
@@ -71,7 +79,8 @@ extension HomeView {
     /// Watched …" rows from the rest, so posters don't repeat. If the rest is too thin
     /// for a row, that row may reuse top picks.
     var recommendationRows: [(title: String, items: [Recommendation])] {
-        let all = app.recommendations
+        // What the hero already shows doesn't show again right below it.
+        let all = app.recommendations.filter { app.heroReasons[$0.id] == nil }
         guard !all.isEmpty else { return [] }
         let top = Array(all.prefix(15))
         let rest = Array(all.dropFirst(15))
@@ -169,6 +178,13 @@ struct HeroCarousel: View {
                 .transition(.opacity)
 
             VStack(alignment: .leading, spacing: 14) {
+                if let because = app.heroReasons[meta.id] {
+                    Text("Because you watched \(because)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .lineLimit(1)
+                        .shadow(color: .black.opacity(0.5), radius: 6)
+                }
                 Group {
                     if meta.logo != nil {
                         RemoteImage(url: meta.logo, contentMode: .fit, alignment: .bottomLeading, maxPixel: 900)
@@ -264,7 +280,13 @@ struct HeroCarousel: View {
         .onReceive(timer) { _ in if !hovering, onScreen { step(1) } }
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
-        .onChange(of: index) { app.ambientImage = items[index].background }
+        .onChange(of: index) { app.ambientImage = items[min(index, items.count - 1)].background }
+        // Picks blending in (or leaving) reorder the slides: stay on the title on screen.
+        .onChange(of: items.map(\.id)) { old, new in
+            let shown = old.indices.contains(index) ? old[index] : nil
+            let i = shown.flatMap { new.firstIndex(of: $0) } ?? 0
+            if i != index { index = i } else if new.indices.contains(i) { app.ambientImage = items[i].background }
+        }
     }
 
     private func step(_ d: Int) {

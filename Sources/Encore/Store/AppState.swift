@@ -170,7 +170,14 @@ final class AppState {
     var manifest: Manifest?
     var connection: LoadState = .idle
     var rows: [CatalogRowModel] = []
+    /// The hero carousel: catalog titles with a few personal picks blended in (see `deriveHeroes`).
     var heroes: [Meta] = []
+    /// "Because you watched …" for each hero title that's a personal pick, by id.
+    var heroReasons: [String: String] = [:]
+    /// The catalogs' hero titles, filled in with their full metas as those arrive.
+    @ObservationIgnored var heroCatalog: [Meta] = []
+    /// Recommendations with artwork, strongest first, ready for the hero.
+    @ObservationIgnored var heroPicks: [Recommendation] = []
     /// Next unaired episode of each show being followed, soonest first.
     var upcoming: [UpcomingEpisode] = []
     /// Shows you were caught up on whose next episode has since come out, as Continue
@@ -304,6 +311,7 @@ final class AppState {
             probed = [:]
             rowModels = [:]
             heroes = []
+            heroCatalog = []
             rebuildRows()
             connection = .loaded
             await loadHeroes()
@@ -389,7 +397,7 @@ final class AppState {
         rebuildRows()
     }
 
-    /// The hero carousel: titles with artwork from the first rows that have any.
+    /// The hero's catalog half: titles with artwork from the first rows that have any.
     private func loadHeroes() async {
         var picked: [Meta] = []
         for row in rows.prefix(4) {
@@ -397,16 +405,90 @@ final class AppState {
             picked += row.items.filter { $0.background != nil }.prefix(3)
             if picked.count >= 6 { break }
         }
-        heroes = Array(picked.prefix(6))
+        heroCatalog = Array(picked.prefix(6))
+        deriveHeroes()
         ambientImage = heroes.first?.background
         // Logos and cast usually only come with the full meta.
         await withTaskGroup(of: Meta?.self) { group in
-            for h in heroes { group.addTask { await self.fullMeta(h) } }
+            for h in heroCatalog { group.addTask { await self.fullMeta(h) } }
             for await full in group {
-                guard let full, let i = heroes.firstIndex(where: { $0.id == full.id }) else { continue }
-                heroes[i] = heroes[i].merged(with: full)
+                guard let full, let i = heroCatalog.firstIndex(where: { $0.id == full.id }) else { continue }
+                heroCatalog[i] = heroCatalog[i].merged(with: full)
+                deriveHeroes()
             }
         }
+    }
+
+    /// The hero's personal half: the strongest recommendations, one per watched title they
+    /// come from, that have a backdrop once their full details are in (a related title
+    /// often arrives with a poster only).
+    func refreshHeroPicks() async {
+        let candidates = Self.distinctReasons(recommendations.filter { isHeroCandidate($0.meta) }, limit: 8)
+        var full: [String: Meta] = [:]
+        await withTaskGroup(of: Meta?.self) { group in
+            for c in candidates { group.addTask { await self.fullMeta(c.meta) } }
+            for await m in group { if let m { full[m.id] = m } }
+        }
+        heroPicks = candidates.compactMap { c in
+            let m = full[c.meta.id].map { c.meta.merged(with: $0) } ?? c.meta
+            return m.background == nil ? nil : Recommendation(meta: m, because: c.because)
+        }
+        deriveHeroes()
+    }
+
+    /// Rebuilds the carousel from its two halves. Picks are checked again here: the
+    /// recommendations can be a few hours old, and since then you may have watched,
+    /// rated or hidden one.
+    func deriveHeroes() {
+        let picks = settings.showRecommendations ? heroPicks.filter { isHeroCandidate($0.meta) } : []
+        let blended = Self.blendHeroes(catalog: heroCatalog, picks: picks)
+        heroes = blended.map(\.meta)
+        heroReasons = Dictionary(blended.compactMap { b in b.because.map { (b.meta.id, $0) } }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Not watched, rated, dropped or hidden.
+    func isHeroCandidate(_ m: Meta) -> Bool {
+        if watch.isDropped(m.id) || watch.isNotInterested(m.id) || watch.rating(for: m.id) != nil { return false }
+        let watched = watch.watchHistory.map(\.title) + watch.history.map(\.title)
+        let name = Self.normalizedName(m.name)
+        return !watched.contains { $0.id == m.id || Self.normalizedName($0.name) == name }
+    }
+
+    /// The first recommendation from each watched title, in order, up to `limit`.
+    nonisolated static func distinctReasons(_ recs: [Recommendation], limit: Int) -> [Recommendation] {
+        var seen = Set<String>()
+        return Array(recs.filter { seen.insert($0.because).inserted }.prefix(limit))
+    }
+
+    /// The carousel: catalog titles with up to `personal` picks in every other slot from the
+    /// second on, so the first slide (the one on screen while recommendations build) never
+    /// changes. Picks come one per watched title; nothing shows twice, matched by id or by
+    /// name (a catalog and a related list can use different ids for one show). Either
+    /// half fills the other's empty slots.
+    nonisolated static func blendHeroes(catalog: [Meta], picks: [Recommendation], limit: Int = 6, personal: Int = 3)
+        -> [(meta: Meta, because: String?)] {
+        var ids = Set<String>(), names = Set<String>()
+        func fresh(_ m: Meta) -> Bool {
+            let n = normalizedName(m.name)
+            guard !ids.contains(m.id), n.isEmpty || !names.contains(n) else { return false }
+            ids.insert(m.id); if !n.isEmpty { names.insert(n) }
+            return true
+        }
+        // The catalog goes first: a pick that's already in it is the one dropped, so a
+        // slide on screen never disappears when the picks arrive.
+        let theirs = catalog.filter { fresh($0) }
+        let mine = distinctReasons(picks.filter { fresh($0.meta) }, limit: personal)
+        var out: [(meta: Meta, because: String?)] = []
+        var c = 0, p = 0
+        while out.count < limit, c < theirs.count || p < mine.count {
+            let personalSlot = out.count % 2 == 1
+            if (personalSlot || c >= theirs.count), p < mine.count {
+                out.append((mine[p].meta, mine[p].because)); p += 1
+            } else {
+                out.append((theirs[c], nil)); c += 1
+            }
+        }
+        return out
     }
 
     func fullMeta(_ preview: Meta) async -> Meta? {

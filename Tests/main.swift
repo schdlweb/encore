@@ -52,6 +52,27 @@ func files(in dir: URL) -> [String] {
 
 // MARK: Versions and checksums
 
+section("Hero blend") {
+    func m(_ id: String, _ name: String? = nil) -> Meta { Meta(id: id, type: "series", name: name ?? id.uppercased()) }
+    func r(_ id: String, _ because: String, _ name: String? = nil) -> Recommendation { Recommendation(meta: m(id, name), because: because) }
+    let catalog = ["c1", "c2", "c3", "c4", "c5", "c6"].map { m($0) }
+    let ids = { (b: [(meta: Meta, because: String?)]) in b.map(\.meta.id) }
+
+    expect(ids(AppState.blendHeroes(catalog: catalog, picks: [])) == ["c1", "c2", "c3", "c4", "c5", "c6"], "no picks: catalog only")
+    let mixed = AppState.blendHeroes(catalog: catalog, picks: [r("p1", "A"), r("p2", "B"), r("p3", "C"), r("p4", "D")])
+    expect(ids(mixed) == ["c1", "p1", "c2", "p2", "c3", "p3"], "picks every other slot from the second, at most 3")
+    expect(mixed[1].because == "A" && mixed[0].because == nil, "picks carry their reason")
+    expect(ids(AppState.blendHeroes(catalog: catalog, picks: [r("p1", "A"), r("p2", "A"), r("p3", "B")])) == ["c1", "p1", "c2", "p3", "c3", "c4"],
+           "one pick per watched title")
+    expect(ids(AppState.blendHeroes(catalog: catalog, picks: [r("p1", "A", "C2")])) == ["c1", "c2", "c3", "c4", "c5", "c6"],
+           "same show under another id isn't shown twice (the catalog's copy stays)")
+    expect(ids(AppState.blendHeroes(catalog: catalog, picks: [r("p1", "A", "C1"), r("p2", "B")]))[0] == "c1",
+           "a pick matching the first slide doesn't replace it")
+    expect(ids(AppState.blendHeroes(catalog: [m("c1")], picks: [r("p1", "A"), r("p2", "B")])) == ["c1", "p1", "p2"],
+           "thin catalog: picks fill in")
+    expect(ids(AppState.blendHeroes(catalog: [], picks: [])).isEmpty, "nothing at all: empty")
+}
+
 section("Caption placement") {
     expect(MPVController.subtitleMargin(covered: 0, height: 900) == MPVController.restingSubtitleMargin, "nothing covering: at rest")
     expect(MPVController.subtitleMargin(covered: 110, height: 720) == 110, "110 pt of a 720 pt view: 110 units")

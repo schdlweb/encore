@@ -137,6 +137,7 @@ extension AppState {
         }
         if built.isEmpty { recommendationsBuiltAt = Date().addingTimeInterval(-6 * 3600 + 300) }
         recommendations = built
+        await refreshHeroPicks()
     }
 
     /// Rates a title and rebuilds recommendations around it.
@@ -149,9 +150,11 @@ extension AppState {
     func notInterested(in rec: Recommendation) {
         watch.markNotInterested(rec.meta.id)
         withAnimation(.easeOut(duration: 0.25)) { recommendations.removeAll { $0.id == rec.id } }
+        heroPicks.removeAll { $0.id == rec.id }
+        deriveHeroes()
     }
 
-    static func normalizedName(_ s: String) -> String {
+    nonisolated static func normalizedName(_ s: String) -> String {
         s.lowercased().filter { $0.isLetter || $0.isNumber }
     }
 }
