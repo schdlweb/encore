@@ -27,12 +27,19 @@ extension PlayerView {
         }
     }
 
-    /// Hides the controls and the pointer after three idle seconds of playback.
+    /// Hides the controls and the pointer after three idle seconds once the pointer is off
+    /// the playbar, paused or not.
     private func autoHideControls(_ p: MPVController) {
         let idle = Date().timeIntervalSince(lastActivity) > 3
             && ProcessInfo.processInfo.environment["ENCORE_NO_AUTOHIDE"] == nil
+        // Left the window straight from the playbar: its hover may never have ended, so
+        // what the bar last said doesn't count once the pointer is outside.
+        let outside = hostWindow.map { w in
+            !(w.contentView?.bounds.contains(w.contentView?.convert(w.mouseLocationOutsideOfEventStream, from: nil) ?? .zero) ?? true)
+        } ?? false
+        if outside { pointerOnBar = false; hoverTime = nil }
         // Never while the pointer is on the playbar (e.g. looking through previews).
-        if controlsVisible, idle, !menuOpen, !pointerOnBar, hoverTime == nil, !p.paused, p.fileLoaded, scrubbing == nil {
+        if controlsVisible, idle, !menuOpen, !pointerOnBar, hoverTime == nil, p.fileLoaded, scrubbing == nil {
             controlsVisible = false
             NSCursor.setHiddenUntilMouseMoves(true)
         }
@@ -87,7 +94,10 @@ extension PlayerView {
 
     /// The info panel (while it's open), the quality tags, and HDR for the current screen.
     private func refreshReadouts(_ p: MPVController, tick: Int) {
-        if showInfo, tick % 2 == 0 { info = p.mediaInfo() }
+        if showInfo, tick % 2 == 0 {
+            // Where the release came from is in its name, not the stream.
+            info = p.mediaInfo() + (stream.sourceTag.map { [("Source", $0)] } ?? [])
+        }
         if tick % 4 == 0 { refreshQualityTags(p); updateHDROutput(p) }
     }
 

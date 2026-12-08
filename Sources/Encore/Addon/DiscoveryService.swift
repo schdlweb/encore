@@ -299,14 +299,55 @@ enum DiscoveryService {
     /// For an anime with an IMDb id: each TV season's MyAnimeList id (season → MAL),
     /// from ARM. Anime databases keep every season as its own entry.
     static func animeSeasons(imdb: String) async -> [Int: Int] {
-        guard let url = URL(string: "https://arm.haglund.dev/api/v2/imdb?id=\(imdb)"),
-              let (data, _) = try? await session.data(from: url),
+        guard let data = await armData(imdb: imdb),
               let entries = try? JSONDecoder().decode(LossyArray<ARMSeasonEntry>.self, from: data).items else { return [:] }
         var out: [Int: Int] = [:]
         for e in entries where (e.media ?? "TV") == "TV" {
             if let s = e.tvdbSeason, s > 0, let mal = e.myanimelist, out[s] == nil { out[s] = mal }
         }
         return out
+    }
+
+    /// The anime a show with this IMDb id is, by its first TV season's MyAnimeList id
+    /// (any entry's when no season is marked). `mal` is nil when ARM answered and it isn't
+    /// anime; the whole result is nil when ARM couldn't be asked.
+    struct AnimeEntry { var mal: Int? }
+    static func animeEntry(imdb: String) async -> AnimeEntry? {
+        guard let data = await armData(imdb: imdb),
+              let entries = try? JSONDecoder().decode(LossyArray<ARMSeasonEntry>.self, from: data).items else { return nil }
+        return AnimeEntry(mal: firstSeasonMAL(entries.map { ($0.myanimelist, $0.media, $0.tvdbSeason) }))
+    }
+
+    /// The first TV season's MyAnimeList id among ARM's entries, else the first one at all.
+    static func firstSeasonMAL(_ entries: [(mal: Int?, media: String?, season: Int?)]) -> Int? {
+        let tv = entries.filter { ($0.media ?? "TV") == "TV" && $0.mal != nil && ($0.season ?? 0) > 0 }
+        return tv.min { $0.season! < $1.season! }?.mal ?? entries.compactMap(\.mal).first
+    }
+
+    /// ARM's answer for an IMDb id, asked once and kept six hours: a title's details,
+    /// seasons, air times and backdrop all ask, often at the same moment. Nil (and not
+    /// kept) when ARM couldn't be reached.
+    static func armData(imdb: String) async -> Data? { await armCache.data(imdb) }
+
+    private static let armCache = ARMCache()
+    private actor ARMCache {
+        var store: [String: (data: Data, at: Date)] = [:]
+        var running: [String: Task<Data?, Never>] = [:]
+        func data(_ imdb: String) async -> Data? {
+            if let hit = store[imdb], Date().timeIntervalSince(hit.at) < 6 * 3600 { return hit.data }
+            if let t = running[imdb] { return await t.value }
+            let t = Task<Data?, Never> {
+                guard let url = URL(string: "https://arm.haglund.dev/api/v2/imdb?id=\(imdb)"),
+                      let (data, response) = try? await DiscoveryService.session.data(from: url),
+                      (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+                return data
+            }
+            running[imdb] = t
+            let result = await t.value
+            running[imdb] = nil
+            if let result { store[imdb] = (result, Date()) }
+            return result
+        }
     }
 
     /// The IMDb id an anime entry belongs to, if ARM knows it.
@@ -530,8 +571,7 @@ enum DiscoveryService {
     private struct ARMEntry: Decodable { var myanimelist: Int? }
 
     private static func malIdForIMDb(_ imdb: String) async -> Int? {
-        guard let url = URL(string: "https://arm.haglund.dev/api/v2/imdb?id=\(imdb)"),
-              let (data, _) = try? await session.data(from: url) else { return nil }
+        guard let data = await armData(imdb: imdb) else { return nil }
         return (try? JSONDecoder().decode(LossyArray<ARMEntry>.self, from: data))?.items.compactMap(\.myanimelist).first
     }
 

@@ -52,6 +52,20 @@ func files(in dir: URL) -> [String] {
 
 // MARK: Versions and checksums
 
+section("Anime backdrops") {
+    func id(_ s: String) -> String? { BackdropSwap.imdbId(inMetahubBackdrop: URL(string: s)!) }
+    expect(id("https://images.metahub.space/background/medium/tt2703720/img") == "tt2703720", "metahub backdrop: its IMDb id")
+    expect(id("https://images.metahub.space/background/large/tt0944947/img") == "tt0944947", "any size")
+    expect(id("https://images.metahub.space/poster/medium/tt2703720/img") == nil, "posters stay as they are")
+    expect(id("https://artworks.thetvdb.com/banners/fanart/original/267435-7.jpg") == nil, "other hosts untouched")
+    // SNAFU in ARM: season 1 is MyAnimeList 14813; OVAs (season 0) don't count.
+    let snafu: [(mal: Int?, media: String?, season: Int?)] = [(14813, "TV", 1), (18753, "OVA", 0), (23847, "TV", 2), (39547, "TV", 3)]
+    expect(DiscoveryService.firstSeasonMAL(snafu) == 14813, "first TV season's entry")
+    expect(DiscoveryService.firstSeasonMAL([(23847, "TV", 2), (14813, "TV", 1)]) == 14813, "whatever the order")
+    expect(DiscoveryService.firstSeasonMAL([(5114, nil, nil)]) == 5114, "no seasons marked: the entry there is")
+    expect(DiscoveryService.firstSeasonMAL([]) == nil, "no entries: not anime")
+}
+
 section("Hero blend") {
     func m(_ id: String, _ name: String? = nil) -> Meta { Meta(id: id, type: "series", name: name ?? id.uppercased()) }
     func r(_ id: String, _ because: String, _ name: String? = nil) -> Recommendation { Recommendation(meta: m(id, name), because: because) }

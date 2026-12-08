@@ -22,7 +22,9 @@ struct DetailView: View {
     /// The addon only sends cast for anime; other titles use the TVmaze/Wikidata fallback.
     private var castList: [CastMember] { meta.cast.isEmpty ? fallbackCast : meta.cast }
 
-    private var meta: Meta { full ?? preview }
+    /// The full details; the addon's own while Encore is still adding seasons and air
+    /// times to them; the catalog's preview before either.
+    private var meta: Meta { full ?? app.partialMeta[preview.id] ?? preview }
 
     private var headerImage: String? {
         if let bg = full?.background ?? preview.background { return bg }

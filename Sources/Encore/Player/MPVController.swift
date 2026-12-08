@@ -360,7 +360,9 @@ final class MPVController {
         let w = getString("video-params/w"), h = getString("video-params/h")
         add("Resolution", w.flatMap { w in h.map { "\(w) × \($0)" } })
         add("Video", getString("video-format").map { $0.uppercased() } ?? getString("video-codec"))
+        let dv = dolbyVisionProfile()
         switch getString("video-params/gamma") {
+        case _ where dv != nil: add("Dynamic range", "Dolby Vision (profile \(dv!))")
         case "pq": add("Dynamic range", "HDR10 (PQ)")
         case "hlg": add("Dynamic range", "HLG")
         case .some: add("Dynamic range", "SDR")
@@ -370,7 +372,8 @@ final class MPVController {
         add("Decoder", getString("hwdec-current").map { $0 == "no" ? "Software" : "Hardware (\($0))" })
         add("Video bitrate", getDouble("video-bitrate").map { String(format: "%.1f Mbps", $0 / 1_000_000) })
         if let a = audioTracks.first(where: { $0.id == selectedAudio }) {
-            add("Audio track", [a.codecName, a.channelLayout].compactMap { $0 }.joined(separator: " "))
+            let atmos = [a.profile, a.title].contains { ($0 ?? "").localizedCaseInsensitiveContains("atmos") }
+            add("Audio track", [a.codecName, a.channelLayout, atmos ? "Atmos" : nil].compactMap { $0 }.joined(separator: " "))
         }
         add("Decoded audio", getString("audio-params/hr-channels").map { layout in
             let rate = getDouble("audio-params/samplerate").map { String(format: " · %.1f kHz", $0 / 1000) } ?? ""

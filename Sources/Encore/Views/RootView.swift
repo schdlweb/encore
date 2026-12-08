@@ -13,7 +13,8 @@ struct RootView: View {
                 if app.settings.manifestURL.isEmpty || app.connection != .loading {
                     OnboardingView()
                 } else {
-                    ProgressView("Connecting to your addon…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ConnectingView(manifestURL: app.settings.manifestURL)
+                        .transition(.opacity)
                 }
             } else {
                 // The tab stays alive under any pushed page, so its scroll position survives.
@@ -343,5 +344,62 @@ private struct UpdateProgress: View {
         .padding(14)
         .frame(width: 300, alignment: .leading)
         .glass(cornerRadius: 14, tint: .black.opacity(0.45))
+    }
+}
+
+/// While the addon's manifest loads: a hairline with a sliver of light swinging along it,
+/// and which server it's talking to. Quiet on purpose.
+struct ConnectingView: View {
+    let manifestURL: String
+    @State private var appeared = false
+
+    private var host: String? { URL(string: manifestURL)?.host() }
+    private let trackWidth: CGFloat = 132
+    private let light: CGFloat = 48
+
+    /// Where the light's middle is at time `t`, from 0 (the line's left end) to 1 (its
+    /// right): side to side and back every 2.4 s on a sine curve, so it slows into each
+    /// turn and leaves it again without stopping.
+    nonisolated static func swing(at t: Double) -> Double {
+        let p = t.truncatingRemainder(dividingBy: 2.4) / 2.4
+        return (1 - cos(2 * .pi * p)) / 2
+    }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            TimelineView(.animation) { context in
+                let center = Self.swing(at: context.date.timeIntervalSinceReferenceDate)
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(.white.opacity(0.10))
+                    Rectangle()
+                        .fill(LinearGradient(colors: [.white.opacity(0), .white.opacity(0.8), .white.opacity(0)],
+                                             startPoint: .leading, endPoint: .trailing))
+                        .frame(width: light)
+                        .offset(x: center * trackWidth - light / 2)
+                }
+                .frame(width: trackWidth, height: 2)
+                // The line fades out at both ends, so the light dims softly as it turns there.
+                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.18),
+                                             .init(color: .black, location: 0.82), .init(color: .clear, location: 1)],
+                                     startPoint: .leading, endPoint: .trailing))
+            }
+            .frame(width: trackWidth, height: 2)
+
+            VStack(spacing: 4) {
+                Text("Connecting to your addon")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.textSecondary)
+                if let host {
+                    Text(host)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.35))
+                        .lineLimit(1)
+                }
+            }
+        }
+        .opacity(appeared ? 1 : 0)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Eased in after a beat, so a quick connection doesn't flash it.
+        .onAppear { withAnimation(.easeOut(duration: 0.6).delay(0.2)) { appeared = true } }
     }
 }

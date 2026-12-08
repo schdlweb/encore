@@ -53,7 +53,10 @@ final class ImagePipeline: @unchecked Sendable {
 
         let (task, started) = joinOrStart(k) { [session] in
             Task.detached(priority: .userInitiated) { () -> NSImage? in
-                guard let (data, _) = try? await session.data(from: url) else { return nil }
+                // An anime's metahub backdrop is swapped for its anime entry's (cached
+                // under the original URL, so every screen asking for it gets the swap).
+                guard let source = await BackdropSwap.shared.source(for: url),
+                      let (data, _) = try? await session.data(from: source) else { return nil }
                 return Self.downsample(data, maxPixel: maxPixel)
             }
         }

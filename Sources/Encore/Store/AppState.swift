@@ -205,6 +205,9 @@ final class AppState {
     /// movies after a day.
     private var metaCache: [String: (meta: Meta, at: Date)] = [:]
     @ObservationIgnored private var metaFetches: [String: Task<Meta?, Never>] = [:]
+    /// A title's details as the addon gave them, while Encore is still adding to them
+    /// (missing anime seasons, exact air times): a page can show these meanwhile.
+    var partialMeta: [String: Meta] = [:]
 
     private func cachedMeta(_ id: String, allowStale: Bool = false) -> Meta? {
         guard let hit = metaCache[id] else { return nil }
@@ -223,6 +226,13 @@ final class AppState {
         jellyfin = JellyfinSync(settings: settings, watch: watch)
         simkl = SimklSync(settings: settings)
         Self.current = self
+        // Anime backdrops: the addon's anime entry stands in for metahub's (BackdropSwap).
+        let app = self   // lives as long as Encore does
+        Task {
+            await BackdropSwap.shared.setLookup { mal in
+                await app.fullMeta(type: "anime", id: "mal:\(mal)")?.background
+            }
+        }
         if !settings.manifestURL.isEmpty { Task { await connect() } }
         // Pick up what the other app played: on launch (after connecting), whenever Encore
         // comes to the front, and every 5 minutes.
@@ -514,7 +524,7 @@ final class AppState {
     private func fetchMeta(id: String, type: String, preview: Meta?) -> Task<Meta?, Never> {
         if let running = metaFetches[id] { return running }
         let task = Task<Meta?, Never> { [client] in
-            defer { metaFetches[id] = nil }
+            defer { metaFetches[id] = nil; partialMeta[id] = nil }
             guard let client else { return nil }
             // The English title is a nicety; the details shouldn't wait long for it.
             async let title = withinTime(3, fallback: nil) { await SearchService.imdbTitle(id) }
@@ -524,12 +534,16 @@ final class AppState {
             }
             // The addon names some titles by their original title; IMDb's is the English one.
             if let t = await title { full.name = t }
-            var merged = await addingMissingAnimeSeasons(preview?.merged(with: full) ?? full)
+            let base = preview?.merged(with: full) ?? full
+            partialMeta[id] = base
+            var (merged, complete) = await addingMissingAnimeSeasons(base)
             // Anime episodes' real broadcast times; the details shouldn't wait long for them.
             let found = merged
             let airTimes = await withinTime(3, fallback: [String: Date]()) { await DiscoveryService.animeAirTimes(for: found) }
             for i in merged.videos.indices { if let t = airTimes[merged.videos[i].id] { merged.videos[i].released = t } }
-            metaCache[id] = (merged, Date())
+            // A season that didn't come in time: kept for two minutes instead of an hour,
+            // so it's asked for again soon (the addon will usually have it ready by then).
+            metaCache[id] = (merged, complete ? Date() : Date().addingTimeInterval(-3600 + 120))
             return merged
         }
         metaFetches[id] = task
@@ -540,28 +554,50 @@ final class AppState {
     /// already have the next (The Ramparts of Ice: Season 2 is its own MyAnimeList entry).
     /// Seasons with no episodes here are filled from the addon's anime entry for them,
     /// numbered as that season with IMDb-style ids, so streams resolve the same way.
-    private func addingMissingAnimeSeasons(_ meta: Meta) async -> Meta {
+    /// The seasons are asked for all at once, each given `Self.seasonWait` seconds (the
+    /// addon can take that long building a big franchise the first time); `complete` is
+    /// false when one didn't make it.
+    private func addingMissingAnimeSeasons(_ meta: Meta) async -> (meta: Meta, complete: Bool) {
         guard meta.isSeriesLike, let imdb = meta.imdbId, meta.id.hasPrefix("tt"), let client,
-              meta.isAnimeLike || meta.genres.contains(where: { $0.lowercased() == "animation" }) else { return meta }
+              meta.isAnimeLike || meta.genres.contains(where: { $0.lowercased() == "animation" }) else { return (meta, true) }
         let have = Set(meta.videos.compactMap(\.season))
         let missing = await DiscoveryService.animeSeasons(imdb: imdb).filter { !have.contains($0.key) }
-        guard !missing.isEmpty else { return meta }
+        guard !missing.isEmpty else { return (meta, true) }
+        var entries: [Int: Meta] = [:]
+        var complete = true
+        await withTaskGroup(of: (Int, Meta?, Bool).self) { group in
+            for (season, mal) in missing {
+                group.addTask {
+                    // nil, false: it didn't answer in time; nil, true: it answered, with nothing.
+                    let r: (Meta?, Bool) = await withinTime(Self.seasonWait, fallback: (nil, false)) {
+                        ((try? await client.meta(type: "anime", id: "mal:\(mal)")) ?? nil, true)
+                    }
+                    return (season, r.0, r.1)
+                }
+            }
+            for await (season, entry, answered) in group {
+                if !answered { complete = false }
+                if let entry { entries[season] = entry }
+            }
+        }
         var added: [Video] = []
-        for (season, mal) in missing.sorted(by: { $0.key < $1.key }) {
-            guard let entry = try? await client.meta(type: "anime", id: "mal:\(mal)") else { continue }
-            for v in entry.videos where (v.season ?? 1) > 0 {
+        for season in entries.keys.sorted() {
+            for v in entries[season]!.videos where (v.season ?? 1) > 0 {
                 var ep = v
                 ep.season = season
                 if let e = v.episode { ep.id = "\(imdb):\(season):\(e)" }
                 added.append(ep)
             }
         }
-        guard !added.isEmpty else { return meta }
+        guard !added.isEmpty else { return (meta, complete) }
         var m = meta
         var seen = Set(m.videos.map(\.id))
         m.videos += added.filter { seen.insert($0.id).inserted }
-        return m
+        return (m, complete)
     }
+
+    /// How long a missing season may take (see `addingMissingAnimeSeasons`).
+    nonisolated static let seasonWait: Double = 6
 
     func streams(for meta: Meta, video: Video?) async throws -> [StreamItem] {
         guard let client else { return [] }

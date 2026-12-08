@@ -448,12 +448,14 @@ extension PlayerView {
                 Text(s).font(.system(size: 13)).foregroundStyle(.white.opacity(opacity)).lineLimit(1)
             }
             ForEach(qualityTags, id: \.self) { tag in
+                // Soft filled chips (no outline), like the badges on a store page.
                 Text(tag)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1.5)
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.45), lineWidth: 0.75))
+                    .font(.system(size: 10.5, weight: .bold))
+                    .kerning(0.2)
+                    .foregroundStyle(.white.opacity(0.92))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                     .fixedSize()
             }
         }
