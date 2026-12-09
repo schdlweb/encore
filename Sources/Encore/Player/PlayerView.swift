@@ -88,6 +88,8 @@ struct PlayerView: View {
     @State var info: [(String, String)] = []
     @State var scrubbing: Double?
     @State var upNextDismissed = false
+    /// Where the Up Next card appeared, for the autoplay fill.
+    @State var upNextFrom: Double?
     @State var upNextFresh = false
     @State var upNextTask: Task<Void, Never>?
     @State var advancing = false

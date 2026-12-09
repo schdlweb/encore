@@ -52,6 +52,21 @@ func files(in dir: URL) -> [String] {
 
 // MARK: Versions and checksums
 
+section("Up Next words") {
+    func v(_ title: String, _ s: Int?, _ e: Int?) -> Video {
+        var o: [String: Any] = ["id": "x", "title": title]
+        if let s { o["season"] = s }
+        if let e { o["episode"] = e }
+        return try! JSONDecoder().decode(Video.self, from: JSONSerialization.data(withJSONObject: o))
+    }
+    func w(_ x: Video) -> String { let r = PlayerView.upNextWords(x); return r.label + " | " + r.title }
+    expectEqual(w(v("Starting Line", 2, 13)), "Next episode · S2 · E13 | Starting Line", "named: number shares the label line")
+    expectEqual(w(v("", 2, 13)), "Next episode | Season 2, Episode 13", "no name: the number is the title")
+    expectEqual(w(v("Episode 13", 2, 13)), "Next episode | Season 2, Episode 13", "a placeholder name counts as none")
+    expectEqual(w(v("Pilot", 0, 3)), "Next episode · E3 | Pilot", "specials: episode only")
+    expectEqual(w(v("", nil, 5)), "Next episode | Episode 5", "no season")
+}
+
 section("Anime backdrops") {
     func id(_ s: String) -> String? { BackdropSwap.imdbId(inMetahubBackdrop: URL(string: s)!) }
     expect(id("https://images.metahub.space/background/medium/tt2703720/img") == "tt2703720", "metahub backdrop: its IMDb id")

@@ -60,7 +60,8 @@ extension PlayerView {
         .animation(.easeInOut(duration: 0.25), value: controlsVisible)
         .onChange(of: upNextDue) { _, due in
             upNextTask?.cancel()
-            guard due else { upNextFresh = false; return }
+            guard due else { upNextFresh = false; upNextFrom = nil; return }
+            upNextFrom = p.position
             upNextFresh = true
             upNextTask = Task {
                 try? await Task.sleep(for: .seconds(8))
@@ -326,55 +327,89 @@ extension PlayerView {
     }
 
     /// One card for the credits: what's next, Play Next, or keep watching the credits.
+    /// No thumbnail: episode stills are often missing for new episodes. With autoplay
+    /// on, Play next fills up as the episode runs out, which is when it starts.
     @ViewBuilder
     func upNextCard(_ p: MPVController) -> some View {
         if let next = nextVideo, upNextDue {
-            HStack(spacing: 12) {
-                // The thumbnail is itself a play button.
-                Button { playNext(next) } label: {
-                    ZStack {
-                        RemoteImage(url: next.thumbnail ?? request.meta.background, maxPixel: 240)
-                        Color.black.opacity(0.25)
-                        Image(systemName: advancing ? "hourglass" : "play.fill")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.white)
-                            .shadow(radius: 3)
-                    }
-                    .frame(width: 96, height: 54)
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            let words = Self.upNextWords(next)
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(words.label)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+                    Text(words.title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .buttonStyle(.plain)
-                .disabled(advancing)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("UP NEXT" + (next.episode.map { " · E\($0)" } ?? ""))
-                        .font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.55))
-                    Text(next.title.isEmpty ? "Episode \(next.episode ?? 0)" : next.title)
-                        .font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                    HStack(spacing: 10) {
-                        Button { playNext(next) } label: {
-                            Label(advancing ? "Loading…" : "Play", systemImage: "play.fill")
-                                .font(.system(size: 11, weight: .semibold))
-                                .padding(.horizontal, 10).padding(.vertical, 4)
-                                .background(Capsule().fill(.white))
-                                .foregroundStyle(.black)
+                HStack(spacing: 8) {
+                    Button { playNext(next) } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: advancing ? "hourglass" : "play.fill")
+                                .font(.system(size: 10, weight: .bold))
+                            Text(advancing ? "Loading…" : "Play next")
+                                .font(.system(size: 12, weight: .semibold))
                         }
-                        .buttonStyle(.plain)
-                        .disabled(advancing)
-                        Button("Watch Credits") { withAnimation { upNextDismissed = true } }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity, minHeight: 30)
+                        .background {
+                            GeometryReader { g in
+                                ZStack(alignment: .leading) {
+                                    Color.white.opacity(autoplayFill(p) == nil ? 1 : 0.5)
+                                    if let f = autoplayFill(p) {
+                                        Color.white.frame(width: g.size.width * f)
+                                    }
+                                }
+                            }
+                        }
+                        .clipShape(Capsule())
+                        .contentShape(Capsule())
                     }
-                    .fixedSize()
-                    .padding(.top, 2)
+                    .buttonStyle(.plain)
+                    .disabled(advancing)
+                    Button { withAnimation { upNextDismissed = true } } label: {
+                        Text("Watch credits")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .frame(maxWidth: .infinity, minHeight: 30)
+                            .background(Capsule().fill(.white.opacity(0.1)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            .padding(10)
-            .frame(width: 330, alignment: .leading)
-            .glass(cornerRadius: 14, tint: .black.opacity(0.4))
+            .padding(14)
+            .frame(width: 280, alignment: .leading)
+            .glass(cornerRadius: 16, tint: .black.opacity(0.4))
             .transition(.move(edge: .trailing).combined(with: .opacity))
         }
+    }
+
+    /// How far the episode has run from when the card appeared to the end, which is
+    /// when autoplay takes over. Nil with autoplay off.
+    func autoplayFill(_ p: MPVController) -> CGFloat? {
+        guard app.settings.autoplayNext, let from = upNextFrom, p.duration > from else { return nil }
+        return CGFloat(min(1, max(0, (p.position - from) / (p.duration - from))))
+    }
+
+    /// The card's two lines. The season and episode share the label line; with no
+    /// episode name, they become the title instead.
+    nonisolated static func upNextWords(_ v: Video) -> (label: String, title: String) {
+        let number: String? = switch (v.season, v.episode) {
+        case let (s?, e?) where s > 0: "S\(s) · E\(e)"
+        case let (_, e?): "E\(e)"
+        default: nil
+        }
+        let name = v.title.trimmingCharacters(in: .whitespaces)
+        let generic = name.isEmpty || name.range(of: #"^(episode|ep\.?)\s*\d+$"#, options: [.regularExpression, .caseInsensitive]) != nil
+        if !generic { return (["Next episode", number].compactMap { $0 }.joined(separator: " · "), name) }
+        let title: String = switch (v.season, v.episode) {
+        case let (s?, e?) where s > 0: "Season \(s), Episode \(e)"
+        case let (_, e?): "Episode \(e)"
+        default: name.isEmpty ? "Next episode" : name
+        }
+        return ("Next episode", title)
     }
 
     /// Shown over the last frame, darkened from the left so the words read and the
