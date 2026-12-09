@@ -65,6 +65,8 @@ section("Up Next words") {
     expectEqual(w(v("Episode 13", 2, 13)), "Next episode | Season 2, Episode 13", "a placeholder name counts as none")
     expectEqual(w(v("Pilot", 0, 3)), "Next episode · E3 | Pilot", "specials: episode only")
     expectEqual(w(v("", nil, 5)), "Next episode | Episode 5", "no season")
+    expectEqual(PlayerView.upNextLift(height: 1080), 135, "an eighth of the way up")
+    expectEqual(PlayerView.upNextLift(height: 240), 40, "never at the very edge")
 }
 
 section("Anime backdrops") {

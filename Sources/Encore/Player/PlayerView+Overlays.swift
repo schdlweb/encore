@@ -52,7 +52,7 @@ extension PlayerView {
                 upNextCard(p)
             }
             .padding(.horizontal, 40)
-            .padding(.bottom, controlsVisible ? 120 : 40)
+            .padding(.bottom, controlsVisible ? max(120, Self.upNextLift(height: viewHeight)) : Self.upNextLift(height: viewHeight))
         }
         .opacity(upNextFresh || controlsVisible ? 1 : 0)
         .allowsHitTesting(upNextFresh || controlsVisible)
@@ -326,75 +326,69 @@ extension PlayerView {
         return p.duration - p.position < 45 || activeSegment?.kind == .outro
     }
 
-    /// One card for the credits: what's next, Play Next, or keep watching the credits.
-    /// No thumbnail: episode stills are often missing for new episodes. With autoplay
-    /// on, Play next fills up as the episode runs out, which is when it starts.
+    /// At the credits: Watch credits and Next episode, two buttons in the corner like
+    /// Netflix. With autoplay on, Next episode fills up as the episode runs out, which
+    /// is when it starts. Hovering it names the episode.
     @ViewBuilder
     func upNextCard(_ p: MPVController) -> some View {
         if let next = nextVideo, upNextDue {
             let words = Self.upNextWords(next)
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(words.label)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.55))
-                    Text(words.title)
-                        .font(.system(size: 15, weight: .semibold))
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button { withAnimation { upNextDismissed = true } } label: {
+                    Text("Watch credits")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .padding(.horizontal, 18)
+                        .frame(height: 38)
+                        .background(Capsule().fill(.black.opacity(0.45)))
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.18)))
+                        .contentShape(Capsule())
                 }
-                HStack(spacing: 8) {
-                    Button { playNext(next) } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: advancing ? "hourglass" : "play.fill")
-                                .font(.system(size: 10, weight: .bold))
-                            Text(advancing ? "Loading…" : "Play next")
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity, minHeight: 30)
-                        .background {
-                            GeometryReader { g in
-                                ZStack(alignment: .leading) {
-                                    Color.white.opacity(autoplayFill(p) == nil ? 1 : 0.5)
-                                    if let f = autoplayFill(p) {
-                                        Color.white.frame(width: g.size.width * f)
-                                    }
+                .buttonStyle(.plain)
+                Button { playNext(next) } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: advancing ? "hourglass" : "play.fill")
+                            .font(.system(size: 12, weight: .bold))
+                        Text(advancing ? "Loading…" : "Next episode")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 20)
+                    .frame(height: 38)
+                    .background {
+                        GeometryReader { g in
+                            ZStack(alignment: .leading) {
+                                Color.white.opacity(autoplayFill(p) == nil ? 1 : 0.55)
+                                if let f = autoplayFill(p) {
+                                    Color.white.frame(width: g.size.width * f)
                                 }
                             }
                         }
-                        .clipShape(Capsule())
-                        .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
-                    .disabled(advancing)
-                    Button { withAnimation { upNextDismissed = true } } label: {
-                        Text("Watch credits")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .frame(maxWidth: .infinity, minHeight: 30)
-                            .background(Capsule().fill(.white.opacity(0.1)))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
+                    .clipShape(Capsule())
+                    .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .disabled(advancing)
+                .help(words.label + ": " + words.title)
             }
-            .padding(14)
-            .frame(width: 280, alignment: .leading)
-            .glass(cornerRadius: 16, tint: .black.opacity(0.4))
+            .shadow(color: .black.opacity(0.3), radius: 10, y: 2)
             .transition(.move(edge: .trailing).combined(with: .opacity))
         }
     }
 
-    /// How far the episode has run from when the card appeared to the end, which is
+    /// Netflix keeps these about an eighth of the way up the picture, not at the edge.
+    nonisolated static func upNextLift(height: Double) -> Double { max(40, height * 0.125) }
+
+    /// How far the episode has run from when the buttons appeared to the end, which is
     /// when autoplay takes over. Nil with autoplay off.
     func autoplayFill(_ p: MPVController) -> CGFloat? {
         guard app.settings.autoplayNext, let from = upNextFrom, p.duration > from else { return nil }
         return CGFloat(min(1, max(0, (p.position - from) / (p.duration - from))))
     }
 
-    /// The card's two lines. The season and episode share the label line; with no
-    /// episode name, they become the title instead.
+    /// What Next episode is, for its hover text. The season and episode go with the
+    /// label; with no episode name, they become the title instead.
     nonisolated static func upNextWords(_ v: Video) -> (label: String, title: String) {
         let number: String? = switch (v.season, v.episode) {
         case let (s?, e?) where s > 0: "S\(s) · E\(e)"
