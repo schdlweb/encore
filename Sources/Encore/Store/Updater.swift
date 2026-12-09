@@ -34,6 +34,10 @@ final class Updater {
         case failed(String)
     }
 
+    /// How long an update waits for Encore to quit normally before ending it. Quitting
+    /// saves the library and sends pending sync at most 2.5 s, so this is generous.
+    nonisolated static let quitDeadline: Double = 10
+
     var state: State = .idle
     /// The banner on the main window was dismissed for this version.
     var dismissedVersion: String?
@@ -152,6 +156,10 @@ final class Updater {
             // this one ends, so Encore never quit and "Installing update…" spun forever.
             // From the run loop's next pass instead, the way ⌘Q arrives.
             NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+            // And if anything still holds the quit up, end the process anyway so the
+            // swap goes ahead: the swap script is waiting for it, and "Installing update…"
+            // spinning is the worst outcome. Off the main thread, in case that's what's stuck.
+            DispatchQueue.global().asyncAfter(deadline: .now() + Self.quitDeadline) { exit(0) }
         } catch {
             state = .failed("Update failed: \(error.localizedDescription)")
         }
