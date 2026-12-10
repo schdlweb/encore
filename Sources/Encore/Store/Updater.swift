@@ -22,6 +22,11 @@ final class Updater {
         let zip: URL
         /// Hex SHA-256 of the zip, as GitHub recorded it.
         let sha256: String?
+        /// How many releases are newer than the running copy (this one included).
+        var behind: Int = 1
+
+        /// "1 version behind", "18 versions behind".
+        var behindText: String { "\(behind) version\(behind == 1 ? "" : "s") behind" }
     }
 
     enum State: Equatable {
@@ -64,23 +69,28 @@ final class Updater {
         if case .downloading = state { return }
         if state == .installing { return }
         state = .checking
-        var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest")!)
+        // The list rather than /releases/latest: the newest is the one to install, and
+        // how many are newer than this copy says how far behind it is.
+        var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/releases?per_page=100")!)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("Encore/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         req.timeoutInterval = 15
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
             if (response as? HTTPURLResponse)?.statusCode == 404 { state = userInitiated ? .upToDate : .idle; return }
-            let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
-            let version = release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-            guard let asset = release.assets.first(where: { $0.name.hasSuffix(".zip") }),
+            let published = try JSONDecoder().decode([GitHubRelease].self, from: data)
+                .filter { $0.draft != true && $0.prerelease != true }
+            let versions = published.map { Self.version(of: $0.tag_name) }
+            guard let latest = published.max(by: { Self.isNewer(Self.version(of: $1.tag_name), than: Self.version(of: $0.tag_name)) }),
+                  let asset = latest.assets.first(where: { $0.name.hasSuffix(".zip") }),
                   let url = URL(string: asset.browser_download_url),
-                  Self.isNewer(version, than: currentVersion) else {
+                  Self.isNewer(Self.version(of: latest.tag_name), than: currentVersion) else {
                 state = userInitiated ? .upToDate : .idle
                 return
             }
             let sha = asset.digest.flatMap { $0.hasPrefix("sha256:") ? String($0.dropFirst("sha256:".count)).lowercased() : nil }
-            state = .available(Release(version: version, notes: release.body ?? "", zip: url, sha256: sha))
+            state = .available(Release(version: Self.version(of: latest.tag_name), notes: latest.body ?? "", zip: url, sha256: sha,
+                                       behind: Self.versionsBehind(versions, current: currentVersion)))
         } catch {
             state = userInitiated ? .failed("Couldn't reach GitHub: \(error.localizedDescription)") : .idle
         }
@@ -204,6 +214,16 @@ final class Updater {
         try p.run()
         p.waitUntilExit()
         if p.terminationStatus != 0 { throw NSError(domain: "Encore", code: Int(p.terminationStatus), userInfo: [NSLocalizedDescriptionKey: "\(tool) failed"]) }
+    }
+
+    /// "v1.0.31" → "1.0.31".
+    nonisolated static func version(of tag: String) -> String {
+        tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+    }
+
+    /// Releases newer than `current` (at least 1 when there's an update at all).
+    nonisolated static func versionsBehind(_ versions: [String], current: String) -> Int {
+        max(1, Set(versions).filter { isNewer($0, than: current) }.count)
     }
 
     /// "1.10.0" > "1.9.2".

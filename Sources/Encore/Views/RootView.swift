@@ -313,6 +313,9 @@ struct UpdateBanner: View {
                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(Theme.accent)
                 Text("Encore \(release.version) is available").font(.system(size: 13, weight: .semibold))
             }
+            Text("You're \(release.behindText).")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.textSecondary)
             if !release.notes.isEmpty {
                 Text(release.notes)
                     .font(.system(size: 12))

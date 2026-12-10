@@ -52,6 +52,27 @@ func files(in dir: URL) -> [String] {
 
 // MARK: Versions and checksums
 
+section("Name under foreign logos") {
+    func meta(_ extra: String) -> Meta {
+        try! JSONDecoder().decode(Meta.self, from: Data(("{\"id\":\"mal:50416\",\"type\":\"series\",\"name\":\"Skip and Loafer\"" + extra + "}").utf8))
+    }
+    expect(meta(#","logo":"https://artworks.thetvdb.com/x.png","_originalLanguage":"jpn""#).logoMayNeedName, "Japanese original: name shown")
+    expect(!meta(#","logo":"https://artworks.thetvdb.com/x.png","_originalLanguage":"en""#).logoMayNeedName, "English original: logo alone")
+    expect(!meta(#","logo":"https://images.metahub.space/logo/medium/tt1/img""#).logoMayNeedName, "metahub logos are English")
+    expect(meta(#","logo":"https://artworks.thetvdb.com/x.png""#).logoMayNeedName, "anime, unknown language: name shown")
+    expect(!meta("").logoMayNeedName, "no logo: the name is already the title")
+}
+
+section("Versions behind") {
+    let tags = ["1.0.31", "1.0.30", "1.0.29", "1.0.14", "1.0.13", "1.0.12"]
+    expectEqual(Updater.versionsBehind(tags, current: "1.0.13"), 4, "counts only newer releases")
+    expectEqual(Updater.versionsBehind(tags, current: "1.0.30"), 1, "one behind")
+    expectEqual(Updater.versionsBehind(["1.0.31", "1.0.31"], current: "1.0.2"), 1, "duplicates count once")
+    expectEqual(Updater.version(of: "v1.0.31"), "1.0.31", "tag to version")
+    expectEqual(Updater.Release(version: "1.0.31", notes: "", zip: URL(string: "https://x")!, sha256: nil, behind: 18).behindText, "18 versions behind", "plural")
+    expectEqual(Updater.Release(version: "1.0.31", notes: "", zip: URL(string: "https://x")!, sha256: nil).behindText, "1 version behind", "singular")
+}
+
 section("HTML entities in metadata") {
     expectEqual("Jun&apos;ya Ellis".htmlEntitiesDecoded, "Jun'ya Ellis", "&apos;")
     expectEqual("Tom &amp; Jerry &#39;s &#x27;x&#x27;".htmlEntitiesDecoded, "Tom & Jerry 's 'x'", "&amp; and numeric")

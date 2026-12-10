@@ -92,6 +92,13 @@ struct DetailView: View {
                 if meta.logo != nil {
                     RemoteImage(url: meta.logo, contentMode: .fit, alignment: .bottomLeading, maxPixel: 900)
                         .frame(maxWidth: 420, maxHeight: 150, alignment: .bottomLeading)
+                    if meta.logoMayNeedName {
+                        Text(meta.name)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .lineLimit(2)
+                            .padding(.top, -6)
+                    }
                 } else {
                     Text(meta.name).font(.system(size: 54, weight: .heavy)).lineLimit(2)
                 }

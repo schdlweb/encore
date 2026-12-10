@@ -230,7 +230,12 @@ final class AppState {
         let app = self   // lives as long as Encore does
         Task {
             await BackdropSwap.shared.setLookup { mal in
-                await app.fullMeta(type: "anime", id: "mal:\(mal)")?.background
+                // The anime entry first; some (films especially) have no backdrop there
+                // but do as a movie or series entry. Last, AniList's banner.
+                for type in BackdropSwap.entryTypes {
+                    if let bg = await app.fullMeta(type: type, id: "mal:\(mal)")?.background, !bg.isEmpty { return bg }
+                }
+                return await DiscoveryService.anilistBanner(mal: mal)
             }
         }
         if !settings.manifestURL.isEmpty { Task { await connect() } }

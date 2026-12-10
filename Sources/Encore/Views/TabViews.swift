@@ -320,7 +320,7 @@ struct SettingsView: View {
                         switch app.updater.state {
                         case .checking: ProgressView().controlSize(.small)
                         case .upToDate: Text("Up to date").foregroundStyle(Theme.textTertiary)
-                        case .available(let r): Text("\(r.version) available").foregroundStyle(Theme.accent)
+                        case .available(let r): Text("\(r.version) available · \(r.behindText)").foregroundStyle(Theme.accent)
                         case .failed(let msg): Text(msg).foregroundStyle(Theme.textTertiary).lineLimit(2)
                         default: EmptyView()
                         }

@@ -187,8 +187,16 @@ struct HeroCarousel: View {
                 }
                 Group {
                     if meta.logo != nil {
-                        RemoteImage(url: meta.logo, contentMode: .fit, alignment: .bottomLeading, maxPixel: 900)
-                            .frame(maxWidth: 380, maxHeight: 130, alignment: .bottomLeading)
+                        VStack(alignment: .leading, spacing: 8) {
+                            RemoteImage(url: meta.logo, contentMode: .fit, alignment: .bottomLeading, maxPixel: 900)
+                                .frame(maxWidth: 380, maxHeight: 130, alignment: .bottomLeading)
+                            if meta.logoMayNeedName {
+                                Text(meta.name)
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.85))
+                                    .lineLimit(1)
+                            }
+                        }
                     } else {
                         Text(meta.name)
                             .font(.system(size: 52, weight: .heavy))

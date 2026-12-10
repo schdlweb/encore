@@ -516,6 +516,22 @@ enum DiscoveryService {
         var data: D?
     }
 
+    private struct AniListBanner: Decodable {
+        struct M: Decodable { var bannerImage: String? }
+        struct D: Decodable { var Media: M? }
+        var data: D?
+    }
+
+    /// AniList's banner for an anime (its own curated art), if it has one.
+    static func anilistBanner(mal: Int) async -> String? {
+        var req = URLRequest(url: URL(string: "https://graphql.anilist.co")!)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["query": "{ Media(idMal: \(mal), type: ANIME) { bannerImage } }"])
+        guard let (data, _) = try? await session.data(for: req) else { return nil }
+        return (try? JSONDecoder().decode(AniListBanner.self, from: data))?.data?.Media?.bannerImage
+    }
+
     private static func anilistDuration(mal: Int) async -> Int? {
         var req = URLRequest(url: URL(string: "https://graphql.anilist.co")!)
         req.httpMethod = "POST"

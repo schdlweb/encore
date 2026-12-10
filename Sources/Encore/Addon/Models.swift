@@ -273,6 +273,8 @@ struct Meta: Decodable, Hashable, Identifiable {
     var country: String?
     var status: String?
     var certification: String?
+    /// The original language, when the addon says ("jpn", "en").
+    var originalLanguage: String?
     private var rawMalId: String?
     private var rawImdbId: String?
 
@@ -288,6 +290,14 @@ struct Meta: Decodable, Hashable, Identifiable {
         if let r = rawImdbId, r.hasPrefix("tt") { return r }
         let fromVideo = videos.first?.id.split(separator: ":").first.map(String.init)
         return fromVideo?.hasPrefix("tt") == true ? fromVideo : nil
+    }
+
+    /// The title logo may be in its original script (an anime's often is Japanese), so
+    /// the name goes under it too. Metahub's logos are the English ones.
+    var logoMayNeedName: Bool {
+        guard logo != nil else { return false }
+        if let lang = originalLanguage?.lowercased() { return !["en", "eng"].contains(lang) }
+        return isAnimeLike && !(logo?.contains("images.metahub.space") ?? false)
     }
 
     var isAnimeLike: Bool {
@@ -306,7 +316,7 @@ struct Meta: Decodable, Hashable, Identifiable {
     enum K: String, CodingKey {
         case id, type, name, poster, posterShape, background, logo, description, releaseInfo, year
         case imdbRating, runtime, genres, genre, cast, director, links, videos, trailers, app_extras, released
-        case trailerStreams, writer, country, status, _malId, _imdbId, imdb_id
+        case trailerStreams, writer, country, status, _malId, _imdbId, imdb_id, _originalLanguage
     }
     struct AppExtras: Decodable { var cast: LossyArray<CastMember>?; var certification: String? }
     struct Trailer: Decodable { var source: String?; var type: String? }
@@ -349,6 +359,7 @@ struct Meta: Decodable, Hashable, Identifiable {
             ?? trailers.first?.source ?? streams.first?.ytId
         writers = ((c.lenient(.writer) as [String]?) ?? links.filter { $0.category == "Writers" }.map(\.name)).map(\.htmlEntitiesDecoded)
         country = c.flexString(.country) ?? (c.lenient(.country) as [String]?)?.first
+        originalLanguage = c.lenient(._originalLanguage)
         status = c.lenient(.status)
         certification = c.lenient(.app_extras, as: AppExtras.self)?.certification
         rawMalId = c.flexString(._malId)

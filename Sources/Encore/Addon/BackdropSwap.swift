@@ -17,6 +17,8 @@ actor BackdropSwap {
     private var known: [String: String]
     private var running: [String: Task<String?, Never>] = [:]
     private static let storeKey = "animeBackdrops"
+    /// The addon's entries to ask for an anime's backdrop, in order.
+    static let entryTypes = ["anime", "movie", "series"]
     /// An anime whose anime-entry backdrop couldn't be fetched (not kept).
     private static let unavailable = "-"
 
