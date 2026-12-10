@@ -52,6 +52,17 @@ func files(in dir: URL) -> [String] {
 
 // MARK: Versions and checksums
 
+section("HTML entities in metadata") {
+    expectEqual("Jun&apos;ya Ellis".htmlEntitiesDecoded, "Jun'ya Ellis", "&apos;")
+    expectEqual("Tom &amp; Jerry &#39;s &#x27;x&#x27;".htmlEntitiesDecoded, "Tom & Jerry 's 'x'", "&amp; and numeric")
+    expectEqual("AT&T & co; R&D".htmlEntitiesDecoded, "AT&T & co; R&D", "bare ampersands stay")
+    expectEqual("&bogus; &#xZZ;".htmlEntitiesDecoded, "&bogus; &#xZZ;", "unknown entities stay")
+    let json = #"{"id":"tt1","type":"series","name":"Fool Night","app_extras":{"cast":[{"name":"Jun&apos;ya Ellis","character":"A&amp;B"}]}}"#
+    let m = try! JSONDecoder().decode(Meta.self, from: Data(json.utf8))
+    expectEqual(m.cast.first?.name, "Jun'ya Ellis", "cast names decoded")
+    expectEqual(m.cast.first?.character, "A&B", "characters decoded")
+}
+
 section("Up Next words") {
     func v(_ title: String, _ s: Int?, _ e: Int?) -> Video {
         var o: [String: Any] = ["id": "x", "title": title]

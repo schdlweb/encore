@@ -170,8 +170,8 @@ struct CastMember: Decodable, Hashable {
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
-        name = try c.decode(String.self, forKey: .name)
-        character = c.lenient(.character)
+        name = try c.decode(String.self, forKey: .name).htmlEntitiesDecoded
+        character = (c.lenient(.character) as String?)?.htmlEntitiesDecoded
         photo = c.lenient(.photo)
     }
 }
@@ -195,11 +195,11 @@ struct Video: Decodable, Hashable, Identifiable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         id = try c.decode(String.self, forKey: .id)
-        title = c.lenient(.title) ?? c.lenient(.name) ?? ""
+        title = ((c.lenient(.title) as String?) ?? c.lenient(.name) ?? "").htmlEntitiesDecoded
         season = c.lenient(.season) ?? c.flexString(.season).flatMap(Int.init)
         episode = c.lenient(.episode) ?? c.lenient(.number) ?? c.flexString(.episode).flatMap(Int.init)
         thumbnail = c.lenient(.thumbnail)
-        overview = c.lenient(.overview) ?? c.lenient(.description)
+        overview = ((c.lenient(.overview) as String?) ?? c.lenient(.description))?.htmlEntitiesDecoded
         if let s = c.lenient(.released, as: String.self) { released = parseISODate(s) }
     }
 }
@@ -316,12 +316,12 @@ struct Meta: Decodable, Hashable, Identifiable {
         let c = try decoder.container(keyedBy: K.self)
         id = try c.decode(String.self, forKey: .id)
         type = c.lenient(.type) ?? "movie"
-        name = c.lenient(.name) ?? "Untitled"
+        name = (c.lenient(.name) as String?)?.htmlEntitiesDecoded ?? "Untitled"
         poster = c.lenient(.poster)
         posterShape = c.lenient(.posterShape)
         background = c.lenient(.background)
         logo = c.lenient(.logo)
-        description = c.lenient(.description)
+        description = (c.lenient(.description) as String?)?.htmlEntitiesDecoded
         releaseInfo = c.flexString(.releaseInfo) ?? c.flexString(.year)
         if let s = c.lenient(.released, as: String.self) { released = parseISODate(s) }
         imdbRating = c.flexString(.imdbRating)
@@ -332,11 +332,11 @@ struct Meta: Decodable, Hashable, Identifiable {
         if let extras = c.lenient(.app_extras, as: AppExtras.self), let cast = extras.cast?.items, !cast.isEmpty {
             self.cast = cast
         } else {
-            let castLinks = links.filter { $0.category == "Cast" }.map { CastMember(name: $0.name) }
+            let castLinks = links.filter { $0.category == "Cast" }.map { CastMember(name: $0.name.htmlEntitiesDecoded) }
             let plain: [String] = c.lenient(.cast) ?? []
-            self.cast = castLinks.isEmpty ? plain.map { CastMember(name: $0) } : castLinks
+            self.cast = castLinks.isEmpty ? plain.map { CastMember(name: $0.htmlEntitiesDecoded) } : castLinks
         }
-        directors = (c.lenient(.director) as [String]?) ?? links.filter { $0.category == "Directors" }.map(\.name)
+        directors = ((c.lenient(.director) as [String]?) ?? links.filter { $0.category == "Directors" }.map(\.name)).map(\.htmlEntitiesDecoded)
         // Some metadata files specials under season 1 with clashing ids (Breaking Bad's
         // minisodes, Violet Evergarden's OVA and films all claim tt…:1:1-4). Their artwork
         // link still says where they belong (metahub's …/0/2/w780.jpg = specials, episode
@@ -347,7 +347,7 @@ struct Meta: Decodable, Hashable, Identifiable {
         let streams: [TrailerStream] = c.lossyArray(.trailerStreams)
         trailerYouTubeId = trailers.first { $0.type == nil || $0.type == "Trailer" }?.source
             ?? trailers.first?.source ?? streams.first?.ytId
-        writers = (c.lenient(.writer) as [String]?) ?? links.filter { $0.category == "Writers" }.map(\.name)
+        writers = ((c.lenient(.writer) as [String]?) ?? links.filter { $0.category == "Writers" }.map(\.name)).map(\.htmlEntitiesDecoded)
         country = c.flexString(.country) ?? (c.lenient(.country) as [String]?)?.first
         status = c.lenient(.status)
         certification = c.lenient(.app_extras, as: AppExtras.self)?.certification
@@ -509,5 +509,41 @@ struct SubtitlesResponse: Decodable {
     enum K: String, CodingKey { case subtitles }
     init(from decoder: Decoder) throws {
         subtitles = try decoder.container(keyedBy: K.self).lossyArray(.subtitles)
+    }
+}
+
+extension String {
+    /// Some addons send names HTML-escaped ("Jun&apos;ya Ellis"); this is the plain text.
+    /// Named entities that turn up in metadata, and numeric ones (&#39; &#x27;).
+    var htmlEntitiesDecoded: String {
+        guard contains("&") else { return self }
+        let named: [String: String] = ["amp": "&", "quot": "\"", "apos": "'", "lt": "<", "gt": ">", "nbsp": "\u{00A0}",
+                                       "rsquo": "\u{2019}", "lsquo": "\u{2018}", "rdquo": "\u{201D}", "ldquo": "\u{201C}",
+                                       "hellip": "\u{2026}", "ndash": "\u{2013}", "mdash": "\u{2014}"]
+        var out = ""
+        var rest = self[...]
+        while let amp = rest.firstIndex(of: "&") {
+            out += rest[..<amp]
+            let after = rest[rest.index(after: amp)...]
+            if let semi = after.prefix(10).firstIndex(of: ";") {
+                let body = after[..<semi]
+                var char: String?
+                if body.hasPrefix("#x") || body.hasPrefix("#X") {
+                    char = UInt32(body.dropFirst(2), radix: 16).flatMap(Unicode.Scalar.init).map { String(Character($0)) }
+                } else if body.hasPrefix("#") {
+                    char = UInt32(body.dropFirst()).flatMap(Unicode.Scalar.init).map { String(Character($0)) }
+                } else {
+                    char = named[body.lowercased()]
+                }
+                if let char {
+                    out += char
+                    rest = after[after.index(after: semi)...]
+                    continue
+                }
+            }
+            out += "&"
+            rest = after
+        }
+        return out + rest
     }
 }

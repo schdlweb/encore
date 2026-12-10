@@ -52,7 +52,7 @@ extension PlayerView {
                 upNextCard(p)
             }
             .padding(.horizontal, 40)
-            .padding(.bottom, controlsVisible ? max(120, Self.upNextLift(height: viewHeight)) : Self.upNextLift(height: viewHeight))
+            .padding(.bottom, overlayButtonsLift)
         }
         .opacity(upNextFresh || controlsVisible ? 1 : 0)
         .allowsHitTesting(upNextFresh || controlsVisible)
@@ -84,7 +84,7 @@ extension PlayerView {
                 skipButton
             }
             .padding(.horizontal, 40)
-            .padding(.bottom, controlsVisible ? 110 : 40)
+            .padding(.bottom, overlayButtonsLift)
         }
         // Shown for a few seconds when an intro/credits starts, then only with the controls
         // (moving the mouse brings it back).
@@ -334,7 +334,10 @@ extension PlayerView {
         if let next = nextVideo, upNextDue {
             let words = Self.upNextWords(next)
             HStack(spacing: 10) {
-                Button { withAnimation { upNextDismissed = true } } label: {
+                Button {
+                    OverlayCursor.hide() // the button fades away under the pointer
+                    withAnimation(.easeOut(duration: 0.25)) { upNextDismissed = true }
+                } label: {
                     Text("Watch credits")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.white.opacity(0.9))
@@ -344,7 +347,8 @@ extension PlayerView {
                         .overlay(Capsule().strokeBorder(.white.opacity(0.18)))
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(OverlayButtonStyle())
+                .overlayHover { pointerOnBar = $0 }
                 Button { playNext(next) } label: {
                     HStack(spacing: 7) {
                         Image(systemName: advancing ? "hourglass" : "play.fill")
@@ -360,7 +364,10 @@ extension PlayerView {
                             ZStack(alignment: .leading) {
                                 Color.white.opacity(autoplayFill(p) == nil ? 1 : 0.55)
                                 if let f = autoplayFill(p) {
+                                    // The position only updates every quarter second; gliding
+                                    // across each step makes the fill move continuously.
                                     Color.white.frame(width: g.size.width * f)
+                                        .animation(.linear(duration: Self.positionStep), value: f)
                                 }
                             }
                         }
@@ -368,14 +375,25 @@ extension PlayerView {
                     .clipShape(Capsule())
                     .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(OverlayButtonStyle())
+                .overlayHover { pointerOnBar = $0 }
                 .disabled(advancing)
                 .help(words.label + ": " + words.title)
             }
+            // One picture, so it fades as a whole (each button used to fade on its own,
+            // leaving Watch credits' outline behind).
+            .compositingGroup()
             .shadow(color: .black.opacity(0.3), radius: 10, y: 2)
-            .transition(.move(edge: .trailing).combined(with: .opacity))
+            .transition(.opacity)
         }
     }
+
+    /// Skip Intro and Up Next sit at one height whether or not the controls show, so
+    /// they only fade, never slide: above the controls, and at least Netflix's height.
+    var overlayButtonsLift: Double { max(Self.controlsCover + 10, Self.upNextLift(height: viewHeight)) }
+
+    /// How often the player reports its position (MPVController skips smaller changes).
+    nonisolated static let positionStep: Double = 0.25
 
     /// Netflix keeps these about an eighth of the way up the picture, not at the edge.
     nonisolated static func upNextLift(height: Double) -> Double { max(40, height * 0.125) }
@@ -498,13 +516,71 @@ extension PlayerView {
                 // The Up Next card covers the credits (Play Next skips them).
                 EmptyView()
             } else {
-                Button { skip(seg, player: p) } label: {
-                    Label(seg.buttonTitle, systemImage: "forward.fill")
+                Button { OverlayCursor.hide(); skip(seg, player: p) } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "forward.fill").font(.system(size: 12, weight: .bold))
+                        Text(seg.buttonTitle).font(.system(size: 14, weight: .semibold))
+                    }
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 20)
+                    .frame(height: 38)
+                    .background(Capsule().fill(.white))
+                    .contentShape(Capsule())
                 }
-                .buttonStyle(PillButtonStyle(kind: .primary))
+                .buttonStyle(OverlayButtonStyle())
+                .overlayHover { pointerOnBar = $0 }
+                .compositingGroup()
+                .shadow(color: .black.opacity(0.3), radius: 10, y: 2)
                 .help("Times from \(seg.source)")
-                .transition(.opacity.combined(with: .move(edge: .trailing)))
+                .transition(.opacity)
             }
         }
+    }
+}
+
+/// The player's overlay buttons (Skip Intro, Watch credits, Next episode): a little
+/// larger and brighter under the pointer, and smaller while pressed.
+struct OverlayButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+private struct OverlayHover: ViewModifier {
+    let changed: (Bool) -> Void
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .brightness(hovering ? 0.12 : 0)
+            .scaleEffect(hovering ? 1.05 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.8), value: hovering)
+            .onHover { inside in
+                guard inside != hovering else { return }
+                hovering = inside
+                inside ? OverlayCursor.show() : OverlayCursor.hide()
+                changed(inside)
+            }
+            // Gone while under the pointer (pressed, or the segment ended): put the cursor back.
+            .onDisappear { if hovering { hovering = false; OverlayCursor.hide(); changed(false) } }
+    }
+}
+
+/// The hand over an overlay button. Showing and hiding are idempotent, so a button can
+/// put the arrow back the moment it's pressed and its own disappearing later is harmless.
+@MainActor
+enum OverlayCursor {
+    private static var shown = false
+    static func show() { guard !shown else { return }; shown = true; NSCursor.pointingHand.push() }
+    static func hide() { guard shown else { return }; shown = false; NSCursor.pop() }
+}
+
+extension View {
+    /// Hover feedback for an overlay button: grows, brightens, and shows the hand.
+    /// `changed` hears it too (to keep the button up while the pointer is on it).
+    func overlayHover(_ changed: @escaping (Bool) -> Void = { _ in }) -> some View {
+        modifier(OverlayHover(changed: changed))
     }
 }
