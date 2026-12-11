@@ -52,15 +52,33 @@ func files(in dir: URL) -> [String] {
 
 // MARK: Versions and checksums
 
-section("Name under foreign logos") {
-    func meta(_ extra: String) -> Meta {
-        try! JSONDecoder().decode(Meta.self, from: Data(("{\"id\":\"mal:50416\",\"type\":\"series\",\"name\":\"Skip and Loafer\"" + extra + "}").utf8))
+section("Calendar days") {
+    var ny = Calendar(identifier: .gregorian); ny.timeZone = TimeZone(identifier: "America/New_York")!
+    let iso = ISO8601DateFormatter()
+    // A date-only air date (midnight UTC) stays on its day, not the evening before.
+    let dateOnly = iso.date(from: "2026-12-17T00:00:00Z")!
+    expect(CalendarView.isDateOnly(dateOnly), "midnight UTC is a date without a time")
+    expectEqual(ny.component(.day, from: CalendarView.airDay(dateOnly, calendar: ny)), 17, "date-only keeps its day")
+    // A timed one is the day it airs here.
+    let timed = iso.date(from: "2026-12-10T14:45:00Z")!
+    expect(!CalendarView.isDateOnly(timed), "a real air time")
+    expectEqual(ny.component(.day, from: CalendarView.airDay(timed, calendar: ny)), 10, "timed: local day")
+    let w = AppState.calendarWindow(now: timed, calendar: ny)
+    expect(w.contains(iso.date(from: "2026-12-01T12:00:00Z")!), "covers last week")
+    expect(w.contains(iso.date(from: "2027-01-15T12:00:00Z")!), "and five weeks out")
+    expect(!w.contains(iso.date(from: "2027-02-15T12:00:00Z")!), "not beyond")
+}
+
+section("New episodes after a remote check-off") {
+    func v(_ s: Int, _ e: Int) -> Video {
+        try! JSONDecoder().decode(Video.self, from: Data("{\"id\":\"tt1:\(s):\(e)\",\"title\":\"\",\"season\":\(s),\"episode\":\(e)}".utf8))
     }
-    expect(meta(#","logo":"https://artworks.thetvdb.com/x.png","_originalLanguage":"jpn""#).logoMayNeedName, "Japanese original: name shown")
-    expect(!meta(#","logo":"https://artworks.thetvdb.com/x.png","_originalLanguage":"en""#).logoMayNeedName, "English original: logo alone")
-    expect(!meta(#","logo":"https://images.metahub.space/logo/medium/tt1/img""#).logoMayNeedName, "metahub logos are English")
-    expect(meta(#","logo":"https://artworks.thetvdb.com/x.png""#).logoMayNeedName, "anime, unknown language: name shown")
-    expect(!meta("").logoMayNeedName, "no logo: the name is already the title")
+    let eps = [v(0, 1), v(1, 1), v(2, 8), v(2, 9), v(2, 10), v(2, 11)]
+    let watched: Set = ["tt1:1:1", "tt1:2:8", "tt1:2:9", "tt1:2:10"]
+    // The Ramparts of Ice: the entry stayed on 2:9, but 2:10 was checked off from Simkl.
+    expectEqual(AppState.furthestWatched(eps, entry: "tt1:2:9", isWatched: watched.contains)?.id, "tt1:2:10", "furthest watched, not the entry")
+    expectEqual(AppState.furthestWatched(eps, entry: "tt1:2:9", isWatched: { _ in false })?.id, "tt1:2:9", "the entry when nothing else")
+    expectEqual(AppState.furthestWatched(eps, entry: "tt1:1:1", isWatched: { $0 == "tt1:0:1" })?.id, "tt1:1:1", "specials don't count")
 }
 
 section("Versions behind") {

@@ -28,6 +28,7 @@ struct RootView: View {
                         case .detail(let meta): DetailView(preview: meta)
                         case .catalog(let def): CatalogGridView(def: def)
                         case .person(let member, let context): PersonView(member: member, context: context)
+                        case .calendar: CalendarView()
                         }
                     }
                     .id(route)

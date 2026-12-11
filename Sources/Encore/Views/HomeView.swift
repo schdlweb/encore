@@ -30,7 +30,8 @@ struct HomeView: View {
 
                     if !app.upcoming.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
-                            SectionHeader(title: "Upcoming")
+                            SectionHeader(title: "Upcoming") { app.openCalendar() }
+                                .help("Open the calendar")
                             PagedRow(items: app.upcoming, itemWidth: 260, verticalPadding: 12) { UpcomingCard(item: $0) }
                         }
                     }
@@ -187,16 +188,8 @@ struct HeroCarousel: View {
                 }
                 Group {
                     if meta.logo != nil {
-                        VStack(alignment: .leading, spacing: 8) {
-                            RemoteImage(url: meta.logo, contentMode: .fit, alignment: .bottomLeading, maxPixel: 900)
-                                .frame(maxWidth: 380, maxHeight: 130, alignment: .bottomLeading)
-                            if meta.logoMayNeedName {
-                                Text(meta.name)
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.85))
-                                    .lineLimit(1)
-                            }
-                        }
+                        RemoteImage(url: meta.logo, contentMode: .fit, alignment: .bottomLeading, maxPixel: 900)
+                            .frame(maxWidth: 380, maxHeight: 130, alignment: .bottomLeading)
                     } else {
                         Text(meta.name)
                             .font(.system(size: 52, weight: .heavy))
@@ -508,3 +501,4 @@ struct BrokenCatalogsNote: View {
         }
     }
 }
+

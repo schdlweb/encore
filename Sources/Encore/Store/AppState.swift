@@ -21,6 +21,8 @@ enum Route: Hashable {
     case catalog(CatalogDef)
     /// A person, plus the IMDb id of the title they were found on (to identify them).
     case person(CastMember, context: String?)
+    /// Upcoming episodes, a week at a time (from Home's Upcoming row).
+    case calendar
 }
 
 struct TrailerRequest: Equatable {
@@ -180,6 +182,10 @@ final class AppState {
     @ObservationIgnored var heroPicks: [Recommendation] = []
     /// Next unaired episode of each show being followed, soonest first.
     var upcoming: [UpcomingEpisode] = []
+    /// Every episode of those shows airing from last week to five weeks out, by air time.
+    var calendar: [UpcomingEpisode] = []
+    /// The calendar has been looked up at least once (so empty means nothing's on).
+    var calendarLoaded = false
     /// Shows you were caught up on whose next episode has since come out, as Continue
     /// Watching entries that haven't been started (duration 0). Found with `upcoming`.
     var newEpisodes: [WatchEntry] = []
@@ -633,6 +639,7 @@ final class AppState {
     func open(_ meta: Meta) { routes.append(.detail(meta)) }
     func open(_ catalog: CatalogDef) { routes.append(.catalog(catalog)) }
     func open(_ person: CastMember, context: String? = nil) { routes.append(.person(person, context: context)) }
+    func openCalendar() { routes.append(.calendar) }
     func back() { _ = routes.popLast() }
 
     /// Opens the page straight away with what's saved; it fills in as the details arrive.

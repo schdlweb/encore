@@ -292,14 +292,6 @@ struct Meta: Decodable, Hashable, Identifiable {
         return fromVideo?.hasPrefix("tt") == true ? fromVideo : nil
     }
 
-    /// The title logo may be in its original script (an anime's often is Japanese), so
-    /// the name goes under it too. Metahub's logos are the English ones.
-    var logoMayNeedName: Bool {
-        guard logo != nil else { return false }
-        if let lang = originalLanguage?.lowercased() { return !["en", "eng"].contains(lang) }
-        return isAnimeLike && !(logo?.contains("images.metahub.space") ?? false)
-    }
-
     var isAnimeLike: Bool {
         ["mal:", "kitsu:", "anilist:", "anidb:"].contains { id.hasPrefix($0) } || rawMalId != nil
             || type.hasPrefix("anime")

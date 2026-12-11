@@ -66,6 +66,11 @@ enum DebugHooks {
         switch parts.first {
         case "tab":
             if let t = Tab.allCases.first(where: { $0.rawValue.lowercased() == parts[1] }) { app.tab = t }
+        case "calendar":
+            // Once connected (the connecting screen replaces the page stack).
+            // Without the page transition: a background window's snapshot can catch it mid-way.
+            var t = Transaction(); t.disablesAnimations = true
+            withTransaction(t) { app.openCalendar() }
         case "detail" where parts.count >= 3:
             let (type, metaId, _) = splitIds(route)
             if let m = await app.fullMeta(type: type, id: metaId) { app.open(m) }

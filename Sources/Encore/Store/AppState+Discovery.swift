@@ -17,35 +17,55 @@ extension AppState {
             .prefix(25)
         var found: [UpcomingEpisode] = []
         var fresh: [WatchEntry] = []
+        var scheduled: [UpcomingEpisode] = []
         var unavailable = Set<String>()
-        await withTaskGroup(of: (UpcomingEpisode?, WatchEntry?, String?).self) { group in
+        let window = Self.calendarWindow(now: Date())
+        struct Found { var next: UpcomingEpisode?; var fresh: WatchEntry?; var scheduled: [UpcomingEpisode] = []; var failed: String? }
+        await withTaskGroup(of: Found.self) { group in
             for title in followed {
                 group.addTask { @MainActor in
-                    guard let meta = await self.fullMeta(type: title.type, id: title.id, mustBeFresh: true) else { return (nil, nil, title.id) }
+                    guard let meta = await self.fullMeta(type: title.type, id: title.id, mustBeFresh: true) else { return Found(failed: title.id) }
                     let now = Date()
                     let newEpisode = self.newEpisode(of: meta, now: now)
-                    let next = meta.videos
-                        .filter { ($0.season ?? 1) > 0 && !$0.hasAired(now: now) }
+                    let regular = meta.videos.filter { ($0.season ?? 1) > 0 }
+                    let next = regular
+                        .filter { !$0.hasAired(now: now) }
                         .min { ($0.released ?? .distantFuture) < ($1.released ?? .distantFuture) }
-                    guard let next else { return (nil, newEpisode, nil) }
+                    let inWindow = regular.filter { $0.released.map(window.contains) ?? false }
+                    guard next != nil || !inWindow.isEmpty else { return Found(fresh: newEpisode) }
                     let lengths = await DiscoveryService.episodeDetails(for: meta)
-                    return (UpcomingEpisode(meta: meta, video: next, runtime: lengths.minutes(season: next.season, episode: next.episode)), newEpisode, nil)
+                    func item(_ v: Video) -> UpcomingEpisode {
+                        UpcomingEpisode(meta: meta, video: v, runtime: lengths.minutes(season: v.season, episode: v.episode))
+                    }
+                    return Found(next: next.map(item), fresh: newEpisode, scheduled: inWindow.map(item))
                 }
             }
-            for await (item, newEpisode, failedId) in group {
-                if let item { found.append(item) }
-                if let newEpisode { fresh.append(newEpisode) }
-                if let failedId { unavailable.insert(failedId) }
+            for await f in group {
+                if let n = f.next { found.append(n) }
+                if let n = f.fresh { fresh.append(n) }
+                scheduled += f.scheduled
+                if let id = f.failed { unavailable.insert(id) }
             }
         }
         // Titles that couldn't be looked up keep what they had, and it's tried again soon.
         if !unavailable.isEmpty {
             found += upcoming.filter { unavailable.contains($0.meta.id) }
             fresh += newEpisodes.filter { unavailable.contains($0.title.id) }
+            scheduled += calendar.filter { unavailable.contains($0.meta.id) }
             upcomingCheckedAt = Date().addingTimeInterval(-28 * 60)
         }
         upcoming = found.sorted { ($0.video.released ?? .distantFuture) < ($1.video.released ?? .distantFuture) }
         newEpisodes = fresh.filter { !hiddenNewEpisodes.contains($0.videoId) }
+        calendar = scheduled.sorted { ($0.video.released ?? .distantFuture) < ($1.video.released ?? .distantFuture) }
+        calendarLoaded = true
+    }
+
+    /// The calendar's span: from the start of last week to five weeks out.
+    nonisolated static func calendarWindow(now: Date, calendar: Calendar = .current) -> ClosedRange<Date> {
+        let thisWeek = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? calendar.startOfDay(for: now)
+        let start = calendar.date(byAdding: .weekOfYear, value: -1, to: thisWeek) ?? thisWeek
+        let end = calendar.date(byAdding: .weekOfYear, value: 6, to: thisWeek) ?? now
+        return start...end
     }
 
     func hideNewEpisode(_ entry: WatchEntry) {
@@ -53,17 +73,26 @@ extension AppState {
         newEpisodes.removeAll { $0.videoId == entry.videoId }
     }
 
-    /// The episode after the one you last finished, if it came out after you finished it
-    /// (so you were caught up) and you haven't watched it yet.
+    /// The episode after the furthest one you've watched, if it came out after you got
+    /// there (so you were caught up) and you haven't watched it yet. The furthest watched,
+    /// not just the title's last entry: an episode checked off elsewhere (Simkl, Jellyfin)
+    /// with an older date ticks it off without moving the entry on.
     func newEpisode(of meta: Meta, now: Date) -> WatchEntry? {
         guard let e = watch.entry(for: meta.id), e.isFinished,
-              let last = meta.videos.first(where: { $0.id == e.videoId }),
+              let last = Self.furthestWatched(meta.videos, entry: e.videoId, isWatched: watch.isWatched),
               let next = nextVideo(in: meta, after: last),
               let aired = next.released, next.hasAired(now: now), aired > e.updatedAt,
               !watch.isWatched(next.id) else { return nil }
         return WatchEntry(title: SavedTitle(meta), videoId: next.id, season: next.season, episode: next.episode,
                           episodeTitle: next.title.isEmpty ? nil : next.title, episodeThumbnail: next.thumbnail,
                           position: 0, duration: 0, updatedAt: aired)
+    }
+
+    /// The latest regular episode that's watched (or is the title's entry).
+    nonisolated static func furthestWatched(_ videos: [Video], entry: String, isWatched: (String) -> Bool) -> Video? {
+        videos
+            .filter { ($0.season ?? 1) > 0 && ($0.id == entry || isWatched($0.id)) }
+            .max { ($0.season ?? 1, $0.episode ?? 0) < ($1.season ?? 1, $1.episode ?? 0) }
     }
 
     // MARK: Recommendations
