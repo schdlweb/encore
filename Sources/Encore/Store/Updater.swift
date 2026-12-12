@@ -56,6 +56,22 @@ final class Updater {
         return nil
     }
 
+    /// The release the last install tried, so a failed install can still offer it (the
+    /// banner stays up with what went wrong instead of disappearing).
+    private(set) var attempted: Release?
+
+    /// The failed install's release and why, while that's the state.
+    var failedInstall: (release: Release, reason: String)? {
+        if case .failed(let why) = state, let r = attempted { return (r, why) }
+        return nil
+    }
+
+    /// macOS runs a downloaded app that was opened where it was unzipped (never moved)
+    /// from a hidden read-only copy under AppTranslocation, which can't be replaced.
+    nonisolated static func isTranslocated(_ path: String) -> Bool {
+        path.contains("/AppTranslocation/")
+    }
+
     private struct GitHubRelease: Decodable {
         struct Asset: Decodable { var name: String; var browser_download_url: String; var digest: String? }
         var tag_name: String
@@ -98,10 +114,15 @@ final class Updater {
 
     /// Downloads the release, replaces this app with it and relaunches.
     func install(_ release: Release) async {
+        attempted = release
         let target = Bundle.main.bundleURL
         let folder = target.deletingLastPathComponent()
+        guard !Self.isTranslocated(target.path) else {
+            state = .failed("macOS is running Encore from a temporary read-only copy, so it can't update itself. Drag Encore into your Applications folder, open it from there and try again.")
+            return
+        }
         guard FileManager.default.isWritableFile(atPath: folder.path) else {
-            state = .failed("Encore can't replace itself in \(folder.path). Move it to Applications and try again.")
+            state = .failed("Encore can't replace itself in \(folder.path). Drag it into your Applications folder, open it from there and try again.")
             return
         }
         state = .downloading(0)

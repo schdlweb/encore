@@ -110,6 +110,8 @@ section("Versions behind") {
     expectEqual(Updater.versionsBehind(tags, current: "1.0.30"), 1, "one behind")
     expectEqual(Updater.versionsBehind(["1.0.31", "1.0.31"], current: "1.0.2"), 1, "duplicates count once")
     expectEqual(Updater.version(of: "v1.0.31"), "1.0.31", "tag to version")
+    expect(Updater.isTranslocated("/private/var/folders/x1/T/AppTranslocation/3F2A-11/d/Encore.app"), "translocated copy is spotted")
+    expect(!Updater.isTranslocated("/Applications/Encore.app"), "Applications copy isn't translocated")
     expectEqual(Updater.Release(version: "1.0.31", notes: "", zip: URL(string: "https://x")!, sha256: nil, behind: 18).behindText, "18 versions behind", "plural")
     expectEqual(Updater.Release(version: "1.0.31", notes: "", zip: URL(string: "https://x")!, sha256: nil).behindText, "1 version behind", "singular")
 }

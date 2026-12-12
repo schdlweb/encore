@@ -52,7 +52,13 @@ struct RootView: View {
                     .zIndex(10)
             }
 
-            if let release = app.updater.availableRelease, app.updater.dismissedVersion != release.version {
+            if let failed = app.updater.failedInstall, app.updater.dismissedVersion != failed.release.version {
+                UpdateBanner(release: failed.release, failure: failed.reason)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .padding(20)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .zIndex(13)
+            } else if let release = app.updater.availableRelease, app.updater.dismissedVersion != release.version {
                 UpdateBanner(release: release)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     .padding(20)
@@ -307,28 +313,39 @@ func showPlayerWindow() {
     NSApp.activate(ignoringOtherApps: true)
 }
 
-/// "Encore 1.1.0 is available", with what's new and one-click install.
+/// "Encore 1.1.0 is available", with what's new and one-click install. If the install
+/// failed, it stays up with why and a way to try again.
 struct UpdateBanner: View {
     let release: Updater.Release
+    var failure: String? = nil
     @Environment(AppState.self) private var app
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "arrow.down.circle.fill").foregroundStyle(Theme.accent)
-                Text("Encore \(release.version) is available").font(.system(size: 13, weight: .semibold))
+                Image(systemName: failure == nil ? "arrow.down.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(failure == nil ? Theme.accent : .orange)
+                Text(failure == nil ? "Encore \(release.version) is available" : "Couldn't install Encore \(release.version)")
+                    .font(.system(size: 13, weight: .semibold))
             }
-            Text("You're \(release.behindText).")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
-            if !release.notes.isEmpty {
+            if let failure {
+                Text(failure)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("You're \(release.behindText).")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            if failure == nil, !release.notes.isEmpty {
                 Text(release.notes)
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(4)
             }
             HStack(spacing: 8) {
-                Button("Install & Relaunch") { Task { await app.updater.install(release) } }
+                Button(failure == nil ? "Install & Relaunch" : "Try Again") { Task { await app.updater.install(release) } }
                     .buttonStyle(PillButtonStyle(kind: .primary)).controlSize(.small)
                 Button("Later") { app.updater.dismissedVersion = release.version }
                     .buttonStyle(PillButtonStyle()).controlSize(.small)

@@ -328,6 +328,8 @@ struct SettingsView: View {
                     }
                     if let r = app.updater.availableRelease {
                         Button("Install \(r.version) & Relaunch") { Task { await app.updater.install(r) } }
+                    } else if let f = app.updater.failedInstall {
+                        Button("Try Installing \(f.release.version) Again") { Task { await app.updater.install(f.release) } }
                     }
                     Toggle("Check for updates automatically", isOn: $s.autoUpdateCheck)
                     note("New versions come from github.com/\(Updater.repo). Installing replaces Encore and reopens it; your settings and history stay.")
