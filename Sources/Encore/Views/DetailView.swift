@@ -104,7 +104,7 @@ struct DetailView: View {
                             .foregroundStyle(.black)
                         Text(r).fontWeight(.bold)
                     }
-                    let parts = [meta.releaseInfo, meta.runtime, meta.certification, meta.genres.prefix(3).joined(separator: ", ")]
+                    let parts = [meta.releaseInfo, meta.shownRuntime, meta.certification, meta.genres.prefix(3).joined(separator: ", ")]
                         .compactMap { $0 }.filter { !$0.isEmpty }
                     ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
                         if i > 0 || meta.imdbRating != nil { Text("·").foregroundStyle(Theme.textTertiary) }
@@ -351,7 +351,7 @@ struct DetailView: View {
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 9) {
                     infoRow("Genres", meta.genres.joined(separator: ", "))
                     infoRow("Released", meta.releaseInfo)
-                    infoRow("Runtime", meta.runtime)
+                    infoRow("Runtime", meta.shownRuntime)
                     infoRow("Status", meta.status)
                     infoRow("Rated", meta.certification)
                     infoRow("Language", originalLanguage.flatMap { Locale.current.localizedString(forLanguageCode: $0) })

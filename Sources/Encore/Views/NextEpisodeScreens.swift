@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// How long until an episode airs, in the words the end screen uses: "in 3 days",
@@ -221,17 +222,19 @@ struct CaughtUpScreen: View {
     }
 }
 
-/// While the next episode loads (autoplay or Next episode): what's coming, over its
-/// artwork, in place of the small status card. A failure shows here too.
-struct ComingUpScreen: View {
-    let status: PlayStatus
-    @Environment(AppState.self) private var app
+/// The loading screen's look: the title over its artwork, what's loading, and a footer.
+/// Shared by the loading screen and the player's cover until its first frame shows.
+struct LoadingBackdrop<Footer: View>: View {
+    let meta: Meta
+    let video: Video?
+    let eyebrow: String
+    @ViewBuilder var footer: Footer
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
                 Color.black
-                RemoteImage(url: status.meta.background ?? status.video?.thumbnail ?? status.meta.poster,
+                RemoteImage(url: meta.background ?? video?.thumbnail ?? meta.poster,
                             maxPixel: 2600, showsEmpty: false)
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
@@ -243,12 +246,12 @@ struct ComingUpScreen: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     Spacer()
-                    Text("COMING UP")
+                    Text(eyebrow)
                         .font(.system(size: 13, weight: .bold)).kerning(1.6)
                         .foregroundStyle(Theme.accent)
-                    ShowTitle(meta: status.meta, width: geo.size.width < 900 ? 220 : 300)
+                    ShowTitle(meta: meta, width: geo.size.width < 900 ? 220 : 300)
                         .padding(.top, 14)
-                    if let v = status.video {
+                    if let v = video {
                         Text(AirCountdown.episodeLine(v))
                             .font(.system(size: 24, weight: .bold))
                             .padding(.top, 22)
@@ -259,6 +262,12 @@ struct ComingUpScreen: View {
                                 .frame(maxWidth: 620, alignment: .leading)
                                 .padding(.top, 8)
                         }
+                    } else if let about = meta.description, !about.isEmpty {
+                        Text(about)
+                            .font(.system(size: 16)).foregroundStyle(.white.opacity(0.7))
+                            .lineLimit(2)
+                            .frame(maxWidth: 620, alignment: .leading)
+                            .padding(.top, 22)
                     }
                     footer.padding(.top, 34)
                 }
@@ -267,6 +276,58 @@ struct ComingUpScreen: View {
             }
         }
         .foregroundStyle(.white)
+    }
+}
+
+/// Over the player until the first frame shows: the loading screen's artwork carries on
+/// (no spinner on black) while the file opens and buffers.
+struct PlayerStartCover: View {
+    let meta: Meta
+    let video: Video?
+    let eyebrow: String
+
+    var body: some View {
+        LoadingBackdrop(meta: meta, video: video, eyebrow: eyebrow) {
+            HStack(spacing: 16) {
+                SwingLine(width: 220, light: 80)
+                Text("Starting playback…")
+                    .font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// While something loads to play: what it is, over its artwork. "Coming up" between
+/// episodes (autoplay or Next episode), "Starting" or "Resuming" otherwise. A failure
+/// shows here too, with what was tried.
+struct ComingUpScreen: View {
+    let status: PlayStatus
+    @Environment(AppState.self) private var app
+    @State private var escapeMonitor: Any?
+
+    var body: some View {
+        LoadingBackdrop(meta: status.meta, video: status.video, eyebrow: eyebrow) { footer }
+        .foregroundStyle(.white)
+        // Escape leaves, as Cancel (or Dismiss) does. Caught ahead of the player, whose own
+        // Escape would close it or leave full screen instead.
+        .onAppear {
+            escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                guard event.keyCode == 53 else { return event }
+                app.cancelPlay()
+                return nil
+            }
+        }
+        .onDisappear {
+            if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+            escapeMonitor = nil
+        }
+    }
+
+    private var eyebrow: String {
+        if status.comingUp { return "COMING UP" }
+        let resumeAt = app.watch.resumePosition(metaId: status.meta.id, videoId: status.videoId) ?? 0
+        return resumeAt > 0 ? "RESUMING" : "STARTING"
     }
 
     @ViewBuilder
@@ -278,6 +339,9 @@ struct ComingUpScreen: View {
                     Text(status.message).font(.system(size: 15, weight: .semibold))
                     if let d = status.detail {
                         Text(d).font(.system(size: 13)).foregroundStyle(.white.opacity(0.6)).lineLimit(2)
+                    }
+                    ForEach(status.failures.prefix(4), id: \.self) { f in
+                        Text("• " + f).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
                     }
                 }
                 Spacer()
@@ -303,5 +367,18 @@ struct ComingUpScreen: View {
                     .keyboardShortcut(.cancelAction)
             }
         }
+    }
+}
+
+extension AnyTransition {
+    /// The loading screen between episodes fades in only after a moment: when the next
+    /// episode was got ready ahead of time it starts before then, and the screen never
+    /// flashes up. Other plays show it at once, since there's nothing else on screen yet.
+    static func loading(_ status: PlayStatus) -> AnyTransition {
+        status.comingUp ? comingUp : .opacity
+    }
+
+    static var comingUp: AnyTransition {
+        .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.3).delay(0.6)), removal: .opacity)
     }
 }

@@ -305,6 +305,10 @@ struct Meta: Decodable, Hashable, Identifiable {
 
     var isSeriesLike: Bool { type == "series" || type == "anime" || videos.count > 1 }
 
+    /// The length to show: a movie's. A show's "runtime" from the addon is one rough
+    /// figure for every episode ("24 min"), not any episode's real length, so it isn't shown.
+    var shownRuntime: String? { isSeriesLike ? nil : runtime }
+
     enum K: String, CodingKey {
         case id, type, name, poster, posterShape, background, logo, description, releaseInfo, year
         case imdbRating, runtime, genres, genre, cast, director, links, videos, trailers, app_extras, released

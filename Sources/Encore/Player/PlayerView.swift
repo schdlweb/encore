@@ -88,11 +88,17 @@ struct PlayerView: View {
     @State var info: [(String, String)] = []
     @State var scrubbing: Double?
     @State var upNextDismissed = false
+    /// The next episode has been got ready (once per episode, near the end).
+    @State var nextPrepared = false
     /// Where the Up Next buttons appeared, for the autoplay fill.
     @State var upNextFrom: Double?
     @State var upNextFresh = false
     @State var upNextTask: Task<Void, Never>?
     @State var advancing = false
+    /// The first frame is up: the start cover (the loading screen's artwork) goes.
+    @State var started = false
+    /// Where the position was when the file opened; moving past it means frames are showing.
+    @State var openedAt: Double?
     /// The end screen for an episode that isn't out yet ("You're all caught up").
     @State var caughtUp: Video?
     @State var caughtUpLeft = PlayerView.caughtUpSeconds
@@ -206,6 +212,13 @@ struct PlayerView: View {
         // No aspect-ratio lock on the window (macOS applies it to full screen too, which
         // left the video stretched to the top and bottom edges only). Instead, when a
         // manual resize ends, the window snaps back to the video's shape.
+        // Going on to the next episode was cancelled: Next episode works again.
+        .onChange(of: player?.fileLoaded ?? false) { _, loaded in
+            if loaded, openedAt == nil { openedAt = player?.position ?? 0 }
+        }
+        .onChange(of: player.map(showingFrames) ?? false) { _, showing in
+            if showing, !started { withAnimation(.easeOut(duration: 0.35)) { started = true } }
+        }
         .onReceive(NotificationCenter.default.publisher(for: DebugHooks.pickTrack)) { n in
             // Test runs: pick a track the way the audio/subtitle menus do.
             guard let p = player, let kind = n.userInfo?["kind"] as? String, let lang = n.userInfo?["lang"] as? String else { return }
@@ -247,6 +260,18 @@ struct PlayerView: View {
         // Captions move up out of the controls' way while they show, and back down after.
         .onChange(of: controlsVisible) { placeSubtitles() }
         .onGeometryChange(for: Double.self) { $0.size.height } action: { viewHeight = $0; placeSubtitles() }
+    }
+
+    /// Playing (the position has moved on since the file opened), or paused with the file
+    /// ready: either way there's a picture, so the start cover can go.
+    func showingFrames(_ p: MPVController) -> Bool {
+        guard p.fileLoaded, !p.buffering, !p.seeking, let from = openedAt else { return false }
+        return p.position > from + 0.15 || p.paused
+    }
+
+    var startEyebrow: String {
+        if request.comingUp { return "COMING UP" }
+        return (request.startAt ?? 0) > 0 ? "RESUMING" : "STARTING"
     }
 
     /// How much of the bottom the controls take while they show: the bar and a little air.

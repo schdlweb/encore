@@ -428,23 +428,25 @@ enum DiscoveryService {
     // MARK: Episode lengths
 
     /// Per-episode extras the addon doesn't give: length in minutes, a summary, and a
-    /// still, from TVmaze (keyed "season:episode"), with a typical length as the fallback
-    /// (AniList's for anime, whose real length TVmaze rounds up to the 30-minute slot).
+    /// still, from TVmaze (keyed "season:episode"). Only a length that's that episode's own
+    /// is kept: no show-wide "typical" figure stands in for a missing one.
     struct EpisodeDetails: Sendable {
         var runtimes: [String: Int] = [:]
         var summaries: [String: String] = [:]
         var images: [String: String] = [:]
-        var typical: Int?
-        /// Anime: ignore TVmaze's per-episode lengths in favour of `typical`.
-        var preferTypical = false
 
         private func key(_ s: Int?, _ e: Int?) -> String? { s.flatMap { s in e.map { "\(s):\($0)" } } }
-        func minutes(season: Int?, episode: Int?) -> Int? {
-            guard !preferTypical, let k = key(season, episode) else { return typical }
-            return runtimes[k] ?? typical
-        }
+        func minutes(season: Int?, episode: Int?) -> Int? { key(season, episode).flatMap { runtimes[$0] } }
         func summary(season: Int?, episode: Int?) -> String? { key(season, episode).flatMap { summaries[$0] } }
         func image(season: Int?, episode: Int?) -> String? { key(season, episode).flatMap { images[$0] } }
+
+        /// TVmaze often gives an episode its time slot (30, 60, 90) rather than its real
+        /// length (Breaking Bad: 60 for ~47 minutes; anime: 30 for ~24). Those say nothing
+        /// exact, so they're dropped; a length like 47 or 52 is the episode's own.
+        nonisolated static func exactMinutes(_ m: Int?) -> Int? {
+            guard let m, m > 0, m % 30 != 0 else { return nil }
+            return m
+        }
     }
 
     private static let detailsCache = DetailsCache()
@@ -462,7 +464,7 @@ enum DiscoveryService {
         struct Img: Decodable { var medium: String?; var original: String? }
         var season: Int?; var number: Int?; var runtime: Int?; var summary: String?; var image: Img?
     }
-    private struct TVmazeShowInfo: Decodable { var id: Int; var averageRuntime: Int?; var runtime: Int? }
+    private struct TVmazeShowInfo: Decodable { var id: Int }
 
     static func episodeDetails(for meta: Meta) async -> EpisodeDetails {
         if let hit = await detailsCache.get(meta.id) { return hit }
@@ -471,14 +473,13 @@ enum DiscoveryService {
            let lookup = URL(string: "https://api.tvmaze.com/lookup/shows?imdb=\(imdb)"),
            let (data, _) = try? await session.data(from: lookup),
            let show = try? JSONDecoder().decode(TVmazeShowInfo.self, from: data) {
-            result.typical = show.averageRuntime ?? show.runtime
             if let url = URL(string: "https://api.tvmaze.com/shows/\(show.id)/episodes"),
                let (epData, _) = try? await session.data(from: url),
                let eps = try? JSONDecoder().decode(LossyArray<TVmazeEpisode>.self, from: epData).items {
                 for e in eps {
                     guard let s = e.season, let n = e.number else { continue }
                     let k = "\(s):\(n)"
-                    if let r = e.runtime { result.runtimes[k] = r }
+                    if let r = EpisodeDetails.exactMinutes(e.runtime) { result.runtimes[k] = r }
                     if let text = e.summary.map(plainText), !text.isEmpty { result.summaries[k] = text }
                     if let img = e.image?.original ?? e.image?.medium {
                         result.images[k] = img.replacingOccurrences(of: "http://", with: "https://")
@@ -486,15 +487,7 @@ enum DiscoveryService {
                 }
             }
         }
-        if meta.isAnimeLike || meta.genres.contains(where: { $0.lowercased() == "animation" }) {
-            var mal = meta.malId
-            if mal == nil, let imdb = meta.imdbId { mal = await malIdForIMDb(imdb) }
-            if let mal, let minutes = await anilistDuration(mal: mal) {
-                result.typical = minutes
-                result.preferTypical = true
-            }
-        }
-        if result.typical != nil || !result.runtimes.isEmpty || !result.summaries.isEmpty {
+        if !result.runtimes.isEmpty || !result.summaries.isEmpty {
             await detailsCache.set(meta.id, result)
         }
         return result
@@ -508,12 +501,6 @@ enum DiscoveryService {
             s = s.replacingOccurrences(of: entity, with: char)
         }
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private struct AniListDuration: Decodable {
-        struct M: Decodable { var duration: Int? }
-        struct D: Decodable { var Media: M? }
-        var data: D?
     }
 
     private struct AniListBanner: Decodable {
@@ -530,15 +517,6 @@ enum DiscoveryService {
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["query": "{ Media(idMal: \(mal), type: ANIME) { bannerImage } }"])
         guard let (data, _) = try? await session.data(for: req) else { return nil }
         return (try? JSONDecoder().decode(AniListBanner.self, from: data))?.data?.Media?.bannerImage
-    }
-
-    private static func anilistDuration(mal: Int) async -> Int? {
-        var req = URLRequest(url: URL(string: "https://graphql.anilist.co")!)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["query": "{ Media(idMal: \(mal), type: ANIME) { duration } }"])
-        guard let (data, _) = try? await session.data(for: req) else { return nil }
-        return (try? JSONDecoder().decode(AniListDuration.self, from: data))?.data?.Media?.duration
     }
 
     private struct TVmazeShow: Decodable { var id: Int }

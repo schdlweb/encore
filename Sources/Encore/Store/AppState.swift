@@ -113,6 +113,8 @@ struct PlaybackRequest: Identifiable {
     var audioLanguages: String?
     /// Recognises files that belong to a different season/entry, for the after-open check.
     var matcher: EpisodeMatcher = .none
+    /// Started from the player going on to the next episode (the cover says "Coming up").
+    var comingUp = false
 
     var videoId: String { video?.id ?? meta.id }
     var title: String { meta.name }
@@ -164,6 +166,8 @@ final class AppState {
     var trailer: TrailerRequest?
     @ObservationIgnored var playTask: Task<Void, Never>?
     @ObservationIgnored var prewarmTask: Task<Void, Never>?
+    /// Getting the next episode ready near the end of this one (see `prepareNext`).
+    @ObservationIgnored var nextPrepTask: Task<Void, Never>?
     /// Stream lists fetched ahead of Play, by video id (the addon takes ~7 s per lookup).
     @ObservationIgnored var prepared: [String: (task: Task<PreparedStreams, Error>, at: Date)] = [:]
     /// Streams already checked, by addon URL → the resolved file URL mpv can open directly.

@@ -87,16 +87,10 @@ struct RootView: View {
                     .zIndex(15)
             }
 
-            // In window mode, a status for the next episode shows in the player window instead.
-            if let status = app.playStatus, status.comingUp, app.playback != nil, !app.settings.playerInWindow {
+            // In window mode, a status for something already playing shows in the player window instead.
+            if let status = app.playStatus, !(app.settings.playerInWindow && app.playback != nil) {
                 ComingUpScreen(status: status)
-                    .transition(.opacity)
-                    .zIndex(20)
-            } else if let status = app.playStatus, !(app.settings.playerInWindow && app.playback != nil) {
-                PlayStatusPanel(status: status)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .padding(.bottom, 40)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.loading(status))
                     .zIndex(20)
             }
         }
@@ -171,70 +165,6 @@ struct NavBar: View {
         .padding(5)
         .glass(tint: .black.opacity(0.2))
         .shadow(color: .black.opacity(0.3), radius: 16, y: 6)
-    }
-}
-
-/// Bottom panel showing a title being started: which stream is being checked,
-/// or why none worked.
-struct PlayStatusPanel: View {
-    let status: PlayStatus
-    @Environment(AppState.self) private var app
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            RemoteImage(url: status.video?.thumbnail ?? status.meta.background ?? status.meta.poster, maxPixel: 300)
-                .frame(width: 128, height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text(status.label)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                HStack(spacing: 8) {
-                    if status.phase == .working {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    }
-                    Text(status.message).font(.system(size: 15, weight: .semibold))
-                }
-                if let d = status.detail {
-                    Text(d).font(.system(size: 12)).foregroundStyle(Theme.textSecondary).lineLimit(2)
-                }
-                if status.phase == .failed, !status.failures.isEmpty {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(status.failures.prefix(4), id: \.self) { f in
-                            Text("• " + f).font(.system(size: 11)).foregroundStyle(Theme.textTertiary).lineLimit(1)
-                        }
-                    }
-                    .padding(.top, 2)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            VStack(spacing: 8) {
-                if status.phase == .failed {
-                    Button("Choose Stream…") {
-                        let target = PickerTarget(meta: status.meta, video: status.video)
-                        app.cancelPlay()
-                        app.picker = target
-                    }
-                    .buttonStyle(PillButtonStyle(kind: .primary))
-                    Button("Dismiss") { app.cancelPlay() }
-                        .buttonStyle(PillButtonStyle())
-                        .keyboardShortcut(.cancelAction)
-                } else {
-                    Button("Cancel") { app.cancelPlay() }
-                        .buttonStyle(PillButtonStyle())
-                        .keyboardShortcut(.cancelAction)
-                }
-            }
-        }
-        .padding(16)
-        .frame(width: 640)
-        .glass(cornerRadius: 20, tint: .black.opacity(0.45))
-        .shadow(color: .black.opacity(0.4), radius: 24, y: 10)
     }
 }
 

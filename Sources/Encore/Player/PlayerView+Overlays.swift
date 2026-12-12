@@ -6,7 +6,12 @@ extension PlayerView {
 
     @ViewBuilder
     func overlays(_ p: MPVController) -> some View {
-        if (!p.fileLoaded || p.buffering || p.seeking || checkingStream != nil || waitingForConnection) && p.problem == nil {
+        // Until the first frame: the loading screen's artwork, not a spinner on black.
+        if !started, p.problem == nil {
+            PlayerStartCover(meta: request.meta, video: request.video, eyebrow: startEyebrow)
+                .transition(.opacity)
+        }
+        if started, (!p.fileLoaded || p.buffering || p.seeking || checkingStream != nil || waitingForConnection) && p.problem == nil {
             VStack(spacing: 14) {
                 ProgressView().controlSize(.large).tint(.white)
                 if waitingForConnection {

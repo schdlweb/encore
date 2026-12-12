@@ -201,7 +201,7 @@ struct HeroCarousel: View {
 
                 HStack(spacing: 8) {
                     if let r = meta.imdbRating { Text(r).foregroundStyle(Theme.rating).fontWeight(.bold) }
-                    ForEach([meta.year, meta.genres.first, meta.runtime].compactMap { $0 }, id: \.self) { part in
+                    ForEach([meta.year, meta.genres.first, meta.shownRuntime].compactMap { $0 }, id: \.self) { part in
                         Text("·").foregroundStyle(Theme.textTertiary)
                         Text(part)
                     }

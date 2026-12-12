@@ -47,6 +47,9 @@ extension PlayerView {
 
     func handleKey(_ press: KeyPress) -> KeyPress.Result {
         guard let p = player else { return .ignored }
+        // The next episode is loading over this one: keys don't reach the old player
+        // (the loading screen takes Escape itself).
+        if app.playStatus != nil { return .handled }
         // The end screen: any key closes it.
         if caughtUp != nil {
             if press.phase == .down { close() }

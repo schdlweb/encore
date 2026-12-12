@@ -21,10 +21,20 @@ extension PlayerView {
             preparePreviews(p)
             fitWindowOnce(p)
             autoSkip(p)
+            prepareNextEpisode(p)
             p.checkEndOfData()
             recoverFromCutoff(p)
             finishIfEnded(p)
         }
+    }
+
+    /// In the last five minutes (or at the credits), finds and checks the next episode's
+    /// stream ahead of time, so the Coming up screen is brief or doesn't show at all.
+    private func prepareNextEpisode(_ p: MPVController) {
+        guard !nextPrepared, p.fileLoaded, p.duration > 120, let next = nextVideo else { return }
+        guard p.duration - p.position < 300 || activeSegment?.kind == .outro else { return }
+        nextPrepared = true
+        app.prepareNext(meta: request.meta, video: next, preferBingeGroup: stream.bingeGroup)
     }
 
     /// Hides the controls and the pointer after three idle seconds once the pointer is off

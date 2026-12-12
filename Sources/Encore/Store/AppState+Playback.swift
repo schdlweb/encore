@@ -89,6 +89,7 @@ extension AppState {
                 playStatus = nil
                 play(meta: meta, video: video, stream: stream, url: url, alternatives: ordered, audioLanguages: alang)
                 playback?.matcher = matcher
+                playback?.comingUp = comingUp
                 return
             case .failed(let reason):
                 status.failures.append("\(stream.oneLine): \(reason)")
@@ -191,6 +192,24 @@ extension AppState {
             async let languages = audioLanguages(for: meta)
             guard let found = try? await preparedStreams(meta: meta, video: video).value, !Task.isCancelled,
                   let first = order(found.streams, matcher: found.matcher, meta: meta, video: video, preferBingeGroup: nil).first
+            else { return }
+            _ = await check(first)
+            _ = await languages
+        }
+    }
+
+    /// Near the end of an episode: gets the next one ready the way `prewarm` does (its
+    /// stream list, and a check of the stream Play would pick first, in the same release
+    /// group), so going on to it doesn't start from nothing. Unlike `prewarm` it runs while
+    /// something is playing; both results are reused by Play for 15 and 20 minutes.
+    func prepareNext(meta: Meta, video: Video, preferBingeGroup: String?) {
+        guard client != nil else { return }
+        nextPrepTask?.cancel()
+        nextPrepTask = Task {
+            async let languages = audioLanguages(for: meta)
+            guard let found = try? await preparedStreams(meta: meta, video: video).value, !Task.isCancelled,
+                  let first = order(found.streams, matcher: found.matcher, meta: meta, video: video,
+                                    preferBingeGroup: preferBingeGroup).first
             else { return }
             _ = await check(first)
             _ = await languages

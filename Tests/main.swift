@@ -112,8 +112,20 @@ section("Versions behind") {
     expectEqual(Updater.version(of: "v1.0.31"), "1.0.31", "tag to version")
     expect(Updater.isTranslocated("/private/var/folders/x1/T/AppTranslocation/3F2A-11/d/Encore.app"), "translocated copy is spotted")
     expect(!Updater.isTranslocated("/Applications/Encore.app"), "Applications copy isn't translocated")
+
     expectEqual(Updater.Release(version: "1.0.31", notes: "", zip: URL(string: "https://x")!, sha256: nil, behind: 18).behindText, "18 versions behind", "plural")
     expectEqual(Updater.Release(version: "1.0.31", notes: "", zip: URL(string: "https://x")!, sha256: nil).behindText, "1 version behind", "singular")
+}
+
+section("Episode lengths") {
+    expectEqual(DiscoveryService.EpisodeDetails.exactMinutes(47), 47, "a real length is kept")
+    expectEqual(DiscoveryService.EpisodeDetails.exactMinutes(60), nil, "an hour slot is dropped")
+    expectEqual(DiscoveryService.EpisodeDetails.exactMinutes(30), nil, "a half-hour slot is dropped")
+    expectEqual(DiscoveryService.EpisodeDetails.exactMinutes(nil), nil, "no length stays none")
+    var lengths = DiscoveryService.EpisodeDetails()
+    lengths.runtimes["1:2"] = 52
+    expectEqual(lengths.minutes(season: 1, episode: 2), 52, "the episode's own length")
+    expectEqual(lengths.minutes(season: 1, episode: 3), nil, "no stand-in for a missing one")
 }
 
 section("HTML entities in metadata") {
