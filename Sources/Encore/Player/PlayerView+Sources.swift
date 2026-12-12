@@ -125,6 +125,9 @@ extension PlayerView {
         guard !advancing else { return }
         advancing = true
         saveProgress()
-        app.requestPlay(meta: request.meta, video: next, preferBingeGroup: stream.bingeGroup)
+        // The Coming up screen covers it: no credits playing on underneath.
+        player?.setPaused(true)
+        controlsVisible = false
+        app.requestPlay(meta: request.meta, video: next, preferBingeGroup: stream.bingeGroup, comingUp: true)
     }
 }

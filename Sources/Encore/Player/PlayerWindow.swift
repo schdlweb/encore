@@ -22,13 +22,18 @@ struct PlayerWindowContent: View {
             if let request = app.playback {
                 PlayerView(request: request).id(request.id)
             }
-            if let status = app.playStatus, app.playback != nil {
+            if let status = app.playStatus, status.comingUp, app.playback != nil {
+                ComingUpScreen(status: status)
+                    .transition(.opacity)
+                    .zIndex(5)
+            } else if let status = app.playStatus, app.playback != nil {
                 PlayStatusPanel(status: status)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, 30)
                     .zIndex(5)
             }
         }
+        .animation(.easeInOut(duration: 0.3), value: app.playStatus)
         .frame(minWidth: 480, minHeight: 270)
         .preferredColorScheme(.dark)
         .foregroundStyle(Theme.textPrimary)

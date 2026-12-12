@@ -132,6 +132,8 @@ struct PlayStatus: Equatable {
     var message: String
     var detail: String?
     var failures: [String] = []
+    /// Going on to the next episode from the player: shown full screen ("Coming up").
+    var comingUp = false
 
     var videoId: String { video?.id ?? meta.id }
     var label: String {
@@ -186,6 +188,8 @@ final class AppState {
     var calendar: [UpcomingEpisode] = []
     /// The calendar has been looked up at least once (so empty means nothing's on).
     var calendarLoaded = false
+    /// The day the calendar opens on, when it's opened for one (then cleared).
+    var calendarDay: Date?
     /// Shows you were caught up on whose next episode has since come out, as Continue
     /// Watching entries that haven't been started (duration 0). Found with `upcoming`.
     var newEpisodes: [WatchEntry] = []
@@ -640,6 +644,16 @@ final class AppState {
     func open(_ catalog: CatalogDef) { routes.append(.catalog(catalog)) }
     func open(_ person: CastMember, context: String? = nil) { routes.append(.person(person, context: context)) }
     func openCalendar() { routes.append(.calendar) }
+    /// The calendar, scrolled to the week of `day`.
+    func openCalendar(day: Date) {
+        calendarDay = day
+        if routes.last != .calendar { routes.append(.calendar) }
+    }
+    /// A title's page, unless it's the page already showing.
+    func show(_ meta: Meta) {
+        if case .detail(let current)? = routes.last, current.id == meta.id { return }
+        open(meta)
+    }
     func back() { _ = routes.popLast() }
 
     /// Opens the page straight away with what's saved; it fills in as the details arrive.

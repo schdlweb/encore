@@ -12,9 +12,9 @@ extension AppState {
 
     /// Finds streams and plays the first one that checks out. Progress and failures
     /// show in the status panel, which can cancel it.
-    func requestPlay(meta: Meta, video: Video?, preferBingeGroup: String? = nil) {
+    func requestPlay(meta: Meta, video: Video?, preferBingeGroup: String? = nil, comingUp: Bool = false) {
         playTask?.cancel()
-        playTask = Task { await startPlayback(meta: meta, video: video, preferBingeGroup: preferBingeGroup) }
+        playTask = Task { await startPlayback(meta: meta, video: video, preferBingeGroup: preferBingeGroup, comingUp: comingUp) }
     }
 
     /// Plays one stream the user picked, after checking it.
@@ -43,9 +43,9 @@ extension AppState {
         playStatus = nil
     }
 
-    func startPlayback(meta: Meta, video: Video?, preferBingeGroup: String?) async {
+    func startPlayback(meta: Meta, video: Video?, preferBingeGroup: String?, comingUp: Bool = false) async {
         prewarmTask?.cancel()
-        var status = PlayStatus(meta: meta, video: video, message: "Finding streams…")
+        var status = PlayStatus(meta: meta, video: video, message: "Finding streams…", comingUp: comingUp)
         playStatus = status
         async let languages = boundedAudioLanguages(for: meta)
         let found: PreparedStreams

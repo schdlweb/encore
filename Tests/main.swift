@@ -69,6 +69,29 @@ section("Calendar days") {
     expect(!w.contains(iso.date(from: "2027-02-15T12:00:00Z")!), "not beyond")
 }
 
+section("Next episode countdown") {
+    var ny = Calendar(identifier: .gregorian); ny.timeZone = TimeZone(identifier: "America/New_York")!
+    let iso = ISO8601DateFormatter()
+    let now = iso.date(from: "2026-12-11T15:00:00Z")! // Thu Dec 11, 10 AM in New York
+    func c(_ s: String) -> AirCountdown { AirCountdown.until(iso.date(from: s)!, now: now, calendar: ny) }
+    expectEqual(c("2026-12-14T14:00:00Z"), AirCountdown(lead: "Next episode in", number: "3", unit: "days"), "three days out")
+    expectEqual(c("2026-12-12T14:00:00Z").unit, "Tomorrow", "tomorrow morning")
+    expectEqual(c("2026-12-11T20:00:00Z"), AirCountdown(lead: "Next episode in", number: "5", unit: "hours"), "later today, in hours")
+    expectEqual(c("2026-12-11T15:20:00Z"), AirCountdown(lead: "Next episode in", number: "20", unit: "minutes"), "within the hour")
+    expectEqual(c("2026-12-11T16:00:00Z").unit, "hour", "one hour, singular")
+    // Late at night, an early-morning episode is hours away, not "tomorrow".
+    let late = iso.date(from: "2026-12-12T04:00:00Z")! // 11 PM
+    expectEqual(AirCountdown.until(iso.date(from: "2026-12-12T11:00:00Z")!, now: late, calendar: ny).unit, "hours", "overnight in hours")
+    // Date-only: whole days on the day it names.
+    expectEqual(c("2026-12-12T00:00:00Z").unit, "Tomorrow", "date-only tomorrow")
+    expectEqual(c("2026-12-18T00:00:00Z").number, "7", "date-only a week out")
+    expect(!AirCountdown.when(iso.date(from: "2026-12-18T00:00:00Z")!, calendar: ny).contains(" at "), "date-only shows no time")
+    expect(AirCountdown.when(iso.date(from: "2026-12-14T14:00:00Z")!, calendar: ny).contains(" at "), "timed shows the time")
+    func v(_ json: String) -> Video { try! JSONDecoder().decode(Video.self, from: Data(json.utf8)) }
+    expectEqual(AirCountdown.episodeLine(v(#"{"id":"a","title":"The Banquet","season":3,"episode":11}"#)), "S3 · E11 · The Banquet", "number and name")
+    expectEqual(AirCountdown.episodeLine(v(#"{"id":"a","title":"Episode 11","season":3,"episode":11}"#)), "S3 · E11", "generic name left off")
+}
+
 section("New episodes after a remote check-off") {
     func v(_ s: Int, _ e: Int) -> Video {
         try! JSONDecoder().decode(Video.self, from: Data("{\"id\":\"tt1:\(s):\(e)\",\"title\":\"\",\"season\":\(s),\"episode\":\(e)}".utf8))

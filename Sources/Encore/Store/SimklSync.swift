@@ -97,7 +97,10 @@ final class SimklSync {
         refreshStatus()
     }
 
-    private var active: Bool { settings.simklSync && status == .signedIn && !clientId.isEmpty }
+    /// Never from scripted test runs (ENCORE_ROUTE): they mustn't touch the real history.
+    private var active: Bool {
+        settings.simklSync && status == .signedIn && !clientId.isEmpty && ProcessInfo.processInfo.environment["ENCORE_ROUTE"] == nil
+    }
 
     // MARK: Requests
 

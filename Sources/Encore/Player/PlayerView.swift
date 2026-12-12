@@ -93,6 +93,10 @@ struct PlayerView: View {
     @State var upNextFresh = false
     @State var upNextTask: Task<Void, Never>?
     @State var advancing = false
+    /// The end screen for an episode that isn't out yet ("You're all caught up").
+    @State var caughtUp: Video?
+    @State var caughtUpLeft = PlayerView.caughtUpSeconds
+    @State var caughtUpTask: Task<Void, Never>?
     /// What has been done for the file that's open; starts over when the source changes.
     @State var once = OncePerFile()
     /// The last time the stream cut out before the end, and how often it has there.
@@ -151,6 +155,16 @@ struct PlayerView: View {
         return next.hasAired() ? next : nil
     }
 
+    /// The episode after this one when it hasn't aired yet but has an air date.
+    var upcomingVideo: Video? {
+        guard let next = app.nextVideo(in: request.meta, after: request.video),
+              let airs = next.released, airs > .now else { return nil }
+        return next
+    }
+
+    /// How long the end screen stays before the player closes.
+    nonisolated static let caughtUpSeconds = 15
+
     var body: some View {
         ZStack {
             Color.black
@@ -169,7 +183,18 @@ struct PlayerView: View {
                     .onTapGesture { player.togglePause(); poke() }
                 overlays(player)
             }
+            if let next = caughtUp {
+                CaughtUpScreen(
+                    meta: request.meta, next: next, secondsLeft: caughtUpLeft,
+                    canOpenCalendar: next.released.map { AppState.calendarWindow(now: .now).contains($0) } ?? false,
+                    onBackToShow: { let meta = request.meta; close(); app.show(meta) },
+                    onCalendar: { let day = next.released ?? .now; close(); app.openCalendar(day: day) },
+                    onClose: { close() })
+                .transition(.opacity)
+                .zIndex(5)
+            }
         }
+        .animation(.easeInOut(duration: 0.4), value: caughtUp)
         .ignoresSafeArea()
         .background(WindowReader { hostWindow = $0 })
         .focusable()
@@ -177,7 +202,7 @@ struct PlayerView: View {
         .focused($focused)
         // Repeats too, so holding an arrow keeps skipping (other keys act once per press).
         .onKeyPress(phases: [.down, .repeat]) { press in handleKey(press) }
-        .onContinuousHover { _ in poke() }
+        .onContinuousHover { _ in if caughtUp == nil { poke() } }
         // No aspect-ratio lock on the window (macOS applies it to full screen too, which
         // left the video stretched to the top and bottom edges only). Instead, when a
         // manual resize ends, the window snaps back to the video's shape.
@@ -263,6 +288,7 @@ struct PlayerView: View {
     func teardown() {
         guard !tornDown else { return }
         tornDown = true
+        caughtUpTask?.cancel() // or it would close whatever plays next
         if app.playerTeardown?.id == request.id { app.playerTeardown = nil }
         saveProgress()
         if let p = player, playingSince != nil {

@@ -47,6 +47,11 @@ extension PlayerView {
 
     func handleKey(_ press: KeyPress) -> KeyPress.Result {
         guard let p = player else { return .ignored }
+        // The end screen: any key closes it.
+        if caughtUp != nil {
+            if press.phase == .down { close() }
+            return .handled
+        }
         let arrows: [KeyEquivalent] = [.leftArrow, .rightArrow, .upArrow, .downArrow]
         if press.phase == .repeat, !arrows.contains(press.key) { return .handled }
         let skip = Double(app.settings.skipInterval)

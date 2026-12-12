@@ -107,7 +107,9 @@ final class JellyfinSync {
         refreshStatus()
     }
 
+    /// Never from scripted test runs (ENCORE_ROUTE): they mustn't touch the real history.
     private var active: Bool {
+        guard ProcessInfo.processInfo.environment["ENCORE_ROUTE"] == nil else { return false }
         if case .signedIn = status { return settings.jellyfinSync }
         return false
     }

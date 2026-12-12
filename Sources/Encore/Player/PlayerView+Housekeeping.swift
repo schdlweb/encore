@@ -181,7 +181,26 @@ extension PlayerView {
         guard p.endedNaturally, !advancing, !once.endOfFile else { return }
         once.endOfFile = true
         saveProgress()
-        if app.settings.autoplayNext, let next = nextVideo { playNext(next) } else { close() }
+        if app.settings.autoplayNext, let next = nextVideo { playNext(next) }
+        else if nextVideo == nil, request.video != nil, let soon = upcomingVideo { showCaughtUp(soon) }
+        else { close() }
+    }
+
+    /// The end screen: when the next episode airs, then closing by itself.
+    func showCaughtUp(_ next: Video) {
+        controlsVisible = false
+        NSCursor.setHiddenUntilMouseMoves(false)
+        caughtUpLeft = Self.caughtUpSeconds
+        caughtUp = next
+        caughtUpTask?.cancel()
+        caughtUpTask = Task {
+            while caughtUpLeft > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+                caughtUpLeft -= 1
+            }
+            close()
+        }
     }
 
     // MARK: The pieces

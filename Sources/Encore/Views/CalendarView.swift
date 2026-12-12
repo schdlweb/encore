@@ -27,7 +27,15 @@ struct CalendarView: View {
             .padding(.bottom, 60)
         }
         .task { await app.loadUpcoming() }
-        .onAppear { if leadingDay == nil { leadingDay = Self.thisWeek } }
+        .onAppear {
+            // Opened for a day (from the player's end screen): that day's week.
+            if let day = app.calendarDay {
+                app.calendarDay = nil
+                leadingDay = Self.weekStart(of: day)
+            } else if leadingDay == nil {
+                leadingDay = Self.thisWeek
+            }
+        }
     }
 
     private var days: some View {
@@ -58,9 +66,14 @@ struct CalendarView: View {
         return (0..<count).compactMap { cal.date(byAdding: .day, value: $0, to: window.lowerBound) }
     }
 
-    static var thisWeek: Date {
+    static var thisWeek: Date { weekStart(of: .now) }
+
+    /// The first day of the calendar's week holding `day`, within the days it shows.
+    static func weekStart(of day: Date) -> Date {
         let cal = Calendar.current
-        return cal.dateInterval(of: .weekOfYear, for: .now)?.start ?? cal.startOfDay(for: .now)
+        let start = cal.dateInterval(of: .weekOfYear, for: airDay(day))?.start ?? cal.startOfDay(for: day)
+        guard let first = allDays.first, let last = allDays.last else { return start }
+        return min(max(start, first), last)
     }
 
     /// Weeks from this one to the week showing.

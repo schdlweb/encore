@@ -82,7 +82,11 @@ struct RootView: View {
             }
 
             // In window mode, a status for the next episode shows in the player window instead.
-            if let status = app.playStatus, !(app.settings.playerInWindow && app.playback != nil) {
+            if let status = app.playStatus, status.comingUp, app.playback != nil, !app.settings.playerInWindow {
+                ComingUpScreen(status: status)
+                    .transition(.opacity)
+                    .zIndex(20)
+            } else if let status = app.playStatus, !(app.settings.playerInWindow && app.playback != nil) {
                 PlayStatusPanel(status: status)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, 40)
@@ -371,23 +375,7 @@ struct ConnectingView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            TimelineView(.animation) { context in
-                let center = Self.swing(at: context.date.timeIntervalSinceReferenceDate)
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(.white.opacity(0.10))
-                    Rectangle()
-                        .fill(LinearGradient(colors: [.white.opacity(0), .white.opacity(0.8), .white.opacity(0)],
-                                             startPoint: .leading, endPoint: .trailing))
-                        .frame(width: light)
-                        .offset(x: center * trackWidth - light / 2)
-                }
-                .frame(width: trackWidth, height: 2)
-                // The line fades out at both ends, so the light dims softly as it turns there.
-                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.18),
-                                             .init(color: .black, location: 0.82), .init(color: .clear, location: 1)],
-                                     startPoint: .leading, endPoint: .trailing))
-            }
-            .frame(width: trackWidth, height: 2)
+            SwingLine(width: trackWidth, light: light)
 
             VStack(spacing: 4) {
                 Text("Connecting to your addon")
