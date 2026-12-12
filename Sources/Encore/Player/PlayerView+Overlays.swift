@@ -8,7 +8,7 @@ extension PlayerView {
     func overlays(_ p: MPVController) -> some View {
         // Until the first frame: the loading screen's artwork, not a spinner on black.
         if !started, p.problem == nil {
-            PlayerStartCover(meta: request.meta, video: request.video, eyebrow: startEyebrow)
+            PlayerStartCover(meta: request.meta, video: request.video, eyebrow: startEyebrow, bottomInset: controlsHeight)
                 .transition(.opacity)
         }
         if started, (!p.fileLoaded || p.buffering || p.seeking || checkingStream != nil || waitingForConnection) && p.problem == nil {
@@ -42,7 +42,7 @@ extension PlayerView {
         VStack(spacing: 0) {
             topBar
             Spacer()
-            bottomBar(p)
+            bottomBar(p).scaleEffect(controlScale, anchor: .bottom)
         }
         .opacity(controlsVisible ? 1 : 0)
         .animation(.easeInOut(duration: 0.25), value: controlsVisible)
@@ -54,7 +54,7 @@ extension PlayerView {
             Spacer()
             HStack(alignment: .bottom) {
                 Spacer()
-                upNextCard(p)
+                upNextCard(p).scaleEffect(controlScale, anchor: .bottomTrailing)
             }
             .padding(.horizontal, 40)
             .padding(.bottom, overlayButtonsLift)
@@ -76,7 +76,7 @@ extension PlayerView {
 
         VStack {
             Spacer()
-            seekFlash(p)
+            seekFlash(p).scaleEffect(controlScale, anchor: .bottom)
         }
         .opacity(seekFlashVisible && !controlsVisible ? 1 : 0)
         .animation(.easeInOut(duration: 0.2), value: seekFlashVisible)
@@ -86,7 +86,7 @@ extension PlayerView {
             Spacer()
             HStack {
                 Spacer()
-                skipButton
+                skipButton.scaleEffect(controlScale, anchor: .bottomTrailing)
             }
             .padding(.horizontal, 40)
             .padding(.bottom, overlayButtonsLift)
@@ -178,9 +178,11 @@ extension PlayerView {
                         .padding(.leading, 8)
                         .shadow(color: .black.opacity(0.5), radius: 6)
                     }
+                    .scaleEffect(controlScale, anchor: .topLeading)
                     Spacer()
                     circleButton("info.circle", help: "Media info (I)") { withAnimation { showInfo.toggle() } }
                         .padding(.top, 2)
+                        .scaleEffect(controlScale, anchor: .topTrailing)
                 }
                 .padding(.horizontal, 12)
                 .padding(.trailing, 8)
@@ -191,13 +193,17 @@ extension PlayerView {
             .background(LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom))
         } else {
             HStack(alignment: .center, spacing: 16) {
-                circleButton("chevron.left", help: "Close") { close() }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(request.title).font(.system(size: 20, weight: .bold))
-                    subtitleLine(opacity: 0.7)
+                HStack(alignment: .center, spacing: 16) {
+                    circleButton("chevron.left", help: "Close") { close() }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(request.title).font(.system(size: 20, weight: .bold))
+                        subtitleLine(opacity: 0.7)
+                    }
                 }
+                .scaleEffect(controlScale, anchor: .topLeading)
                 Spacer()
                 circleButton("info.circle", help: "Media info (I)") { withAnimation { showInfo.toggle() } }
+                    .scaleEffect(controlScale, anchor: .topTrailing)
             }
             .padding(.horizontal, 40)
             .padding(.top, 44)
@@ -395,7 +401,7 @@ extension PlayerView {
 
     /// Skip Intro and Up Next sit at one height whether or not the controls show, so
     /// they only fade, never slide: above the controls, and at least Netflix's height.
-    var overlayButtonsLift: Double { max(Self.controlsCover + 10, Self.upNextLift(height: viewHeight)) }
+    var overlayButtonsLift: Double { max(controlsHeight + 10, Self.upNextLift(height: viewHeight)) }
 
     /// How often the player reports its position (MPVController skips smaller changes).
     nonisolated static let positionStep: Double = 0.25

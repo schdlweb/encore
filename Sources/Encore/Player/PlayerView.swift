@@ -70,6 +70,7 @@ struct PlayerView: View {
     @State var controlsVisible = true
     /// The player's height in points, for placing captions above the controls.
     @State var viewHeight: Double = 0
+    @State var viewWidth: Double = 0
     /// A player menu (speed, source, audio, subtitles) is open: never auto-hide under it,
     /// or the menu loses its button and the pick is dropped.
     @State var menuOpen = false
@@ -259,7 +260,7 @@ struct PlayerView: View {
         .onChange(of: app.playStatus?.phase) { _, phase in if phase != .working { advancing = false } }
         // Captions move up out of the controls' way while they show, and back down after.
         .onChange(of: controlsVisible) { placeSubtitles() }
-        .onGeometryChange(for: Double.self) { $0.size.height } action: { viewHeight = $0; placeSubtitles() }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { viewWidth = $0.width; viewHeight = $0.height; placeSubtitles() }
     }
 
     /// Playing (the position has moved on since the file opened), or paused with the file
@@ -277,8 +278,14 @@ struct PlayerView: View {
     /// How much of the bottom the controls take while they show: the bar and a little air.
     static let controlsCover: Double = 110
 
+    /// The playbar and its buttons are sized for a laptop; on a big screen they grow with
+    /// the player (see `ScreenScale`) so they don't end up a sliver in the middle.
+    var controlScale: Double { ScreenScale.factor(width: viewWidth, height: viewHeight) }
+    /// `controlsCover` at the playbar's current size.
+    var controlsHeight: Double { Self.controlsCover * controlScale }
+
     func placeSubtitles() {
-        player?.placeSubtitles(covered: controlsVisible ? Self.controlsCover : 0, height: viewHeight)
+        player?.placeSubtitles(covered: controlsVisible ? controlsHeight : 0, height: viewHeight)
     }
 
     // MARK: Lifecycle

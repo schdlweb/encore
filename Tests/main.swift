@@ -117,6 +117,14 @@ section("Versions behind") {
     expectEqual(Updater.Release(version: "1.0.31", notes: "", zip: URL(string: "https://x")!, sha256: nil).behindText, "1 version behind", "singular")
 }
 
+section("Player control size") {
+    expect(ScreenScale.factor(width: 1512, height: 945) < 1.01, "laptop full screen: as designed")
+    expectEqual(ScreenScale.factor(width: 2560, height: 1440), 1.5, "27-inch full screen: half again")
+    expect(abs(ScreenScale.factor(width: 1920, height: 1080) - 1.15) < 0.01, "1080p: a little bigger")
+    expectEqual(ScreenScale.factor(width: 2400, height: 850), 1, "wide but short: as designed")
+    expectEqual(ScreenScale.factor(width: 6000, height: 4000), 1.5, "never more than half again")
+}
+
 section("Episode lengths") {
     expectEqual(DiscoveryService.EpisodeDetails.exactMinutes(47), 47, "a real length is kept")
     expectEqual(DiscoveryService.EpisodeDetails.exactMinutes(60), nil, "an hour slot is dropped")

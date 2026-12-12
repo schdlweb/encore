@@ -449,6 +449,13 @@ enum DebugHooks {
             let c = m.cast.isEmpty ? await DiscoveryService.cast(for: m) : m.cast
             print("[cast] \(m.name) (addon had \(m.cast.count)): " + c.prefix(5).map { "\($0.name) as \($0.character ?? "?") photo=\($0.photo != nil)" }.joined(separator: " | "))
             fflush(stdout)
+        case "winsize" where parts.count >= 3:
+            // Resizes the player window (or the main one) to W×H points, for checking layouts.
+            guard let w = NSApp.windows.first(where: { $0.isVisible && $0.title == "Player" }) ?? NSApp.windows.first(where: { $0.isVisible }),
+                  let width = Double(parts[1]), let height = Double(parts[2]) else { return }
+            let f = w.frameRect(forContentRect: NSRect(x: 0, y: 0, width: width, height: height))
+            w.setFrame(NSRect(x: w.frame.minX, y: w.frame.maxY - f.height, width: f.width, height: f.height), display: true)
+            print("[winsize] \(w.title) \(Int(width))x\(Int(height))"); fflush(stdout)
         case "winfo":
             for w in NSApp.windows where w.isVisible {
                 let cb = w.collectionBehavior

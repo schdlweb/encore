@@ -122,6 +122,8 @@ struct CaughtUpScreen: View {
         let countdown = AirCountdown.until(airs)
         GeometryReader { geo in
             let compact = geo.size.width < 900
+            // A short window (a wide film's shape): tighter spacing and a smaller countdown.
+            let short = geo.size.height < 620
             ZStack {
                 RemoteImage(url: meta.background ?? next.thumbnail ?? meta.poster, maxPixel: 1600, showsEmpty: false)
                     .frame(width: geo.size.width, height: geo.size.height)
@@ -133,20 +135,20 @@ struct CaughtUpScreen: View {
                 Color.clear.contentShape(Rectangle()).onTapGesture(perform: onClose)
 
                 HStack(alignment: .center, spacing: 60) {
-                    VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: short ? 12 : 22) {
                         Text("YOU'RE ALL CAUGHT UP")
                             .font(.system(size: 13, weight: .bold)).kerning(1.6)
                             .foregroundStyle(Theme.accent)
-                        ShowTitle(meta: meta, width: compact ? 260 : 360)
+                        ShowTitle(meta: meta, width: short ? 200 : compact ? 260 : 360)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(countdown.lead)
                                 .font(.system(size: 20, weight: .medium)).foregroundStyle(.white.opacity(0.7))
                             HStack(alignment: .firstTextBaseline, spacing: 12) {
                                 if let n = countdown.number {
-                                    Text(n).font(.system(size: compact ? 72 : 96, weight: .bold, design: .rounded))
+                                    Text(n).font(.system(size: short ? 56 : compact ? 72 : 96, weight: .bold, design: .rounded))
                                 }
                                 Text(countdown.unit)
-                                    .font(.system(size: countdown.number == nil ? (compact ? 56 : 72) : (compact ? 32 : 40),
+                                    .font(.system(size: countdown.number == nil ? (short ? 44 : compact ? 56 : 72) : (short ? 26 : compact ? 32 : 40),
                                                   weight: .bold, design: .rounded))
                             }
                             .foregroundStyle(.white)
@@ -164,7 +166,7 @@ struct CaughtUpScreen: View {
                                 pill("Open calendar", icon: "calendar", white: false, action: onCalendar)
                             }
                         }
-                        .padding(.top, 10)
+                        .padding(.top, short ? 4 : 10)
                         Text("Closing in \(secondsLeft)s")
                             .font(.system(size: 13)).foregroundStyle(.white.opacity(0.45))
                             .monospacedDigit()
@@ -176,6 +178,8 @@ struct CaughtUpScreen: View {
                     if !compact { card(airs) }
                 }
                 .padding(.horizontal, compact ? 50 : 90)
+                // Clear of the title bar (traffic lights) in a window.
+                .padding(.top, short ? 28 : 0)
             }
         }
         .foregroundStyle(.white)
@@ -222,16 +226,33 @@ struct CaughtUpScreen: View {
     }
 }
 
+/// How much bigger than designed (for a laptop) full-screen layouts draw on a big screen:
+/// up to half again as big, by whichever of width and height has less room to spare, so
+/// a wide but short window doesn't get oversized controls.
+enum ScreenScale {
+    nonisolated static func factor(width: Double, height: Double) -> Double {
+        min(1.5, max(1, min(width / 1500, height / 940)))
+    }
+}
+
 /// The loading screen's look: the title over its artwork, what's loading, and a footer.
 /// Shared by the loading screen and the player's cover until its first frame shows.
 struct LoadingBackdrop<Footer: View>: View {
     let meta: Meta
     let video: Video?
     let eyebrow: String
-    @ViewBuilder var footer: Footer
+    /// Room kept clear at the bottom (the player's controls, when they're over it).
+    var bottomInset: CGFloat = 0
+    /// The footer, given how much bigger than usual to draw (see `ScreenScale`).
+    @ViewBuilder var footer: (CGFloat) -> Footer
 
     var body: some View {
         GeometryReader { geo in
+            // A short window (a wide film's shape, or a small one): the title and what's
+            // loading only, smaller, so nothing runs into the controls.
+            let short = geo.size.height - bottomInset < 460
+            let narrow = geo.size.width < 900
+            let k = ScreenScale.factor(width: geo.size.width, height: geo.size.height)
             ZStack {
                 Color.black
                 RemoteImage(url: meta.background ?? video?.thumbnail ?? meta.poster,
@@ -247,32 +268,34 @@ struct LoadingBackdrop<Footer: View>: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Spacer()
                     Text(eyebrow)
-                        .font(.system(size: 13, weight: .bold)).kerning(1.6)
+                        .font(.system(size: 13 * k, weight: .bold)).kerning(1.6 * k)
                         .foregroundStyle(Theme.accent)
-                    ShowTitle(meta: meta, width: geo.size.width < 900 ? 220 : 300)
-                        .padding(.top, 14)
+                    ShowTitle(meta: meta, width: (short ? 180 : narrow ? 220 : 300) * k)
+                        .padding(.top, (short ? 10 : 14) * k)
                     if let v = video {
                         Text(AirCountdown.episodeLine(v))
-                            .font(.system(size: 24, weight: .bold))
-                            .padding(.top, 22)
-                        if let overview = v.overview, !overview.isEmpty {
+                            .font(.system(size: (short ? 18 : 24) * k, weight: .bold))
+                            .lineLimit(1)
+                            .padding(.top, (short ? 12 : 22) * k)
+                        if !short, let overview = v.overview, !overview.isEmpty {
                             Text(overview)
-                                .font(.system(size: 16)).foregroundStyle(.white.opacity(0.7))
+                                .font(.system(size: 16 * k)).foregroundStyle(.white.opacity(0.7))
                                 .lineLimit(2)
-                                .frame(maxWidth: 620, alignment: .leading)
-                                .padding(.top, 8)
+                                .frame(maxWidth: 620 * k, alignment: .leading)
+                                .padding(.top, 8 * k)
                         }
-                    } else if let about = meta.description, !about.isEmpty {
+                    } else if !short, let about = meta.description, !about.isEmpty {
                         Text(about)
-                            .font(.system(size: 16)).foregroundStyle(.white.opacity(0.7))
+                            .font(.system(size: 16 * k)).foregroundStyle(.white.opacity(0.7))
                             .lineLimit(2)
-                            .frame(maxWidth: 620, alignment: .leading)
-                            .padding(.top, 22)
+                            .frame(maxWidth: 620 * k, alignment: .leading)
+                            .padding(.top, 22 * k)
                     }
-                    footer.padding(.top, 34)
+                    footer(k).padding(.top, (short ? 18 : 34) * k)
                 }
-                .padding(.horizontal, geo.size.width < 900 ? 50 : 90)
-                .padding(.bottom, geo.size.height < 600 ? 40 : 80)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, (narrow ? 50 : 90) * k)
+                .padding(.bottom, bottomInset + (short ? 24 : geo.size.height < 600 ? 40 : 80))
             }
         }
         .foregroundStyle(.white)
@@ -285,13 +308,14 @@ struct PlayerStartCover: View {
     let meta: Meta
     let video: Video?
     let eyebrow: String
+    var bottomInset: CGFloat = 0
 
     var body: some View {
-        LoadingBackdrop(meta: meta, video: video, eyebrow: eyebrow) {
-            HStack(spacing: 16) {
-                SwingLine(width: 220, light: 80)
+        LoadingBackdrop(meta: meta, video: video, eyebrow: eyebrow, bottomInset: bottomInset) { k in
+            HStack(spacing: 16 * k) {
+                SwingLine(width: 220 * k, light: 80 * k)
                 Text("Starting playback…")
-                    .font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+                    .font(.system(size: 14 * k, weight: .medium)).foregroundStyle(.white.opacity(0.6))
             }
         }
         .allowsHitTesting(false)
@@ -307,7 +331,7 @@ struct ComingUpScreen: View {
     @State private var escapeMonitor: Any?
 
     var body: some View {
-        LoadingBackdrop(meta: status.meta, video: status.video, eyebrow: eyebrow) { footer }
+        LoadingBackdrop(meta: status.meta, video: status.video, eyebrow: eyebrow) { k in footer(k) }
         .foregroundStyle(.white)
         // Escape leaves, as Cancel (or Dismiss) does. Caught ahead of the player, whose own
         // Escape would close it or leave full screen instead.
@@ -331,7 +355,7 @@ struct ComingUpScreen: View {
     }
 
     @ViewBuilder
-    private var footer: some View {
+    private func footer(_ k: CGFloat) -> some View {
         if status.phase == .failed {
             HStack(alignment: .top, spacing: 16) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -356,10 +380,10 @@ struct ComingUpScreen: View {
                     .keyboardShortcut(.cancelAction)
             }
         } else {
-            HStack(spacing: 16) {
-                SwingLine(width: 220, light: 80)
+            HStack(spacing: 16 * k) {
+                SwingLine(width: 220 * k, light: 80 * k)
                 Text(status.message)
-                    .font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+                    .font(.system(size: 14 * k, weight: .medium)).foregroundStyle(.white.opacity(0.6))
                     .lineLimit(1)
                 Spacer()
                 Button("Cancel") { app.cancelPlay() }
