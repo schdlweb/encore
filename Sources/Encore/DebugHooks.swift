@@ -10,6 +10,8 @@ import SwiftUI
 enum DebugHooks {
     /// Posted by the `pick:<audio|sub>:<lang|off>` route; the player picks that track.
     static let pickTrack = Notification.Name("EncoreDebugPickTrack")
+    /// Switches the player to the next playable source, as the gear menu would.
+    static let nextSource = Notification.Name("EncoreDebugNextSource")
 
     static func install(app: AppState) {
         let env = ProcessInfo.processInfo.environment
@@ -456,6 +458,13 @@ enum DebugHooks {
             let f = w.frameRect(forContentRect: NSRect(x: 0, y: 0, width: width, height: height))
             w.setFrame(NSRect(x: w.frame.minX, y: w.frame.maxY - f.height, width: f.width, height: f.height), display: true)
             print("[winsize] \(w.title) \(Int(width))x\(Int(height))"); fflush(stdout)
+        case "nextsource":
+            NotificationCenter.default.post(name: nextSource, object: nil)
+        case "shape":
+            // The video's display size against the player window's content size.
+            guard let p = MPVController.current, let w = NSApp.windows.first(where: { $0.isVisible && $0.title == "Player" }) else { print("[shape] no player window"); fflush(stdout); return }
+            let c = w.contentRect(forFrameRect: w.frame)
+            print("[shape] video=\(p.videoDisplaySize().map { "\(Int($0.width))x\(Int($0.height))" } ?? "-") window=\(Int(c.width))x\(Int(c.height)) aspectLock=\(w.contentAspectRatio) screen=\(w.screen.map { "\(Int($0.visibleFrame.width))x\(Int($0.visibleFrame.height))" } ?? "-")"); fflush(stdout)
         case "winfo":
             for w in NSApp.windows where w.isVisible {
                 let cb = w.collectionBehavior

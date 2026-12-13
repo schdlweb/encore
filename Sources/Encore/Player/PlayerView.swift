@@ -126,7 +126,6 @@ struct PlayerView: View {
     @State var playingSince: Date?
     @State var nowPlaying: NowPlaying?
     @State var hostWindow: NSWindow?
-    @State var aspectApplied = false
     @State var videoShape: CGSize?
     /// True from will-enter/exit full screen until shortly after it finishes.
     @State var fullScreenTransition = false
@@ -219,6 +218,13 @@ struct PlayerView: View {
         }
         .onChange(of: player.map(showingFrames) ?? false) { _, showing in
             if showing, !started { withAnimation(.easeOut(duration: 0.35)) { started = true } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: DebugHooks.nextSource)) { _ in
+            guard let p = player,
+                  let alt = request.alternatives.filter(\.isPlayable).first(where: { $0.url != stream.url && !triedURLs.contains($0.url ?? "") })
+            else { print("[source] no other source"); fflush(stdout); return }
+            print("[source] switching to \(alt.oneLine)"); fflush(stdout)
+            switchStream(to: alt, player: p)
         }
         .onReceive(NotificationCenter.default.publisher(for: DebugHooks.pickTrack)) { n in
             // Test runs: pick a track the way the audio/subtitle menus do.
