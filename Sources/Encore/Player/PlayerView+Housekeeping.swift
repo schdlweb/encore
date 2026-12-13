@@ -172,8 +172,10 @@ extension PlayerView {
     }
 
     /// The player window takes the video's shape the first time it's known.
+    /// Once the picture is up: the loading artwork never reflows while the window changes
+    /// shape, and the film settles into its own shape from a letterboxed first frame.
     private func fitWindowOnce(_ p: MPVController) {
-        guard inWindow, !aspectApplied, p.fileLoaded, let size = p.videoDisplaySize(), let w = hostWindow else { return }
+        guard inWindow, !aspectApplied, started, p.fileLoaded, let size = p.videoDisplaySize(), let w = hostWindow else { return }
         aspectApplied = true
         fitWindow(w, to: size)
     }
