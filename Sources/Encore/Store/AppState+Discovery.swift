@@ -32,12 +32,16 @@ extension AppState {
                         .filter { !$0.hasAired(now: now) }
                         .min { ($0.released ?? .distantFuture) < ($1.released ?? .distantFuture) }
                     let inWindow = regular.filter { $0.released.map(window.contains) ?? false }
-                    guard next != nil || !inWindow.isEmpty else { return Found(fresh: newEpisode) }
+                    // Upcoming is for shows you're caught up on: one you're behind on goes
+                    // on from Continue Watching instead (the calendar still has them all).
+                    let caughtUp = self.nextToWatch(in: meta).map { !$0.hasAired(now: now) } ?? true
+                    let upNext = caughtUp ? next : nil
+                    guard upNext != nil || !inWindow.isEmpty else { return Found(fresh: newEpisode) }
                     let lengths = await DiscoveryService.episodeDetails(for: meta)
                     func item(_ v: Video) -> UpcomingEpisode {
                         UpcomingEpisode(meta: meta, video: v, runtime: lengths.minutes(season: v.season, episode: v.episode))
                     }
-                    return Found(next: next.map(item), fresh: newEpisode, scheduled: inWindow.map(item))
+                    return Found(next: upNext.map(item), fresh: newEpisode, scheduled: inWindow.map(item))
                 }
             }
             for await f in group {
@@ -88,19 +92,40 @@ extension AppState {
         newEpisodes.removeAll { $0.videoId == entry.videoId }
     }
 
-    /// The episode after the furthest one you've watched, if it came out after you got
-    /// there (so you were caught up) and you haven't watched it yet. The furthest watched,
-    /// not just the title's last entry: an episode checked off elsewhere (Simkl, Jellyfin)
-    /// with an older date ticks it off without moving the entry on.
+    /// The next episode to watch, for Continue Watching, when it isn't already there:
+    /// - you were caught up and it has since come out (a new episode), or
+    /// - you're partway through a show that's still airing and watched some in the last
+    ///   60 days (so a show you're behind on doesn't vanish, and turn up in Upcoming instead).
+    /// Where you are is the furthest episode finished: checked off here or elsewhere (Simkl,
+    /// Jellyfin), or the title's entry if that one was finished. An episode just opened
+    /// doesn't count, so opening an old one by accident doesn't move you back.
     func newEpisode(of meta: Meta, now: Date) -> WatchEntry? {
-        guard let e = watch.entry(for: meta.id), e.isFinished,
-              let last = Self.furthestWatched(meta.videos, entry: e.videoId, isWatched: watch.isWatched),
-              let next = nextVideo(in: meta, after: last),
-              let aired = next.released, next.hasAired(now: now), aired > e.updatedAt,
-              !watch.isWatched(next.id) else { return nil }
+        guard let e = watch.entry(for: meta.id),
+              Self.furthestWatched(meta.videos, entry: e.isFinished ? e.videoId : "", isWatched: watch.isWatched) != nil,
+              let next = nextToWatch(in: meta),
+              let aired = next.released, next.hasAired(now: now), !watch.isWatched(next.id) else { return nil }
+        let cameOutSince = aired > e.updatedAt
+        let stillAiring = meta.videos.contains { ($0.season ?? 1) > 0 && !$0.hasAired(now: now) }
+        let recent = now.timeIntervalSince(e.updatedAt) < 60 * 24 * 3600
+        guard cameOutSince || (stillAiring && recent) else { return nil }
         return WatchEntry(title: SavedTitle(meta), videoId: next.id, season: next.season, episode: next.episode,
                           episodeTitle: next.title.isEmpty ? nil : next.title, episodeThumbnail: next.thumbnail,
-                          position: 0, duration: 0, updatedAt: aired)
+                          position: 0, duration: 0, updatedAt: cameOutSince ? aired : e.updatedAt)
+    }
+
+    /// The regular episode after the furthest one finished (see `newEpisode`); the first
+    /// episode when none is; nil after the last one.
+    func nextToWatch(in meta: Meta) -> Video? {
+        let finishedEntry = watch.entry(for: meta.id).flatMap { $0.isFinished ? $0.videoId : nil } ?? ""
+        return Self.nextToWatch(meta.videos, finishedEntry: finishedEntry, isWatched: watch.isWatched)
+    }
+
+    nonisolated static func nextToWatch(_ videos: [Video], finishedEntry: String, isWatched: (String) -> Bool) -> Video? {
+        let ordered = videos.filter { ($0.season ?? 1) > 0 }
+            .sorted { ($0.season ?? 1, $0.episode ?? 0) < ($1.season ?? 1, $1.episode ?? 0) }
+        guard let last = furthestWatched(ordered, entry: finishedEntry, isWatched: isWatched) else { return ordered.first }
+        guard let i = ordered.firstIndex(where: { $0.id == last.id }), i + 1 < ordered.count else { return nil }
+        return ordered[i + 1]
     }
 
     /// The latest regular episode that's watched (or is the title's entry).

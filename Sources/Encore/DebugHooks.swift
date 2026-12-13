@@ -219,6 +219,8 @@ enum DebugHooks {
             await app.loadUpcoming()
             for u in app.upcoming { print("[upcoming] \(u.meta.name) S\(u.video.season ?? 0)E\(u.video.episode ?? 0) \(u.video.released.map { "\($0)" } ?? "?")") }
             print("[upcoming] \(app.upcoming.count) total"); fflush(stdout)
+            for e in app.continueRow { print("[continue] \(e.title.name) \(e.videoId) pos=\(Int(e.position)) new=\(e.duration == 0)") }
+            fflush(stdout)
         case "recs":
             let t0 = Date()
             await app.loadRecommendations(force: true)

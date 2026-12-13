@@ -194,12 +194,13 @@ final class AppState {
     var calendarLoaded = false
     /// The day the calendar opens on, when it's opened for one (then cleared).
     var calendarDay: Date?
-    /// Shows you were caught up on whose next episode has since come out, as Continue
-    /// Watching entries that haven't been started (duration 0). Found with `upcoming`.
+    /// The next episode of shows you were caught up on (once it's out), or are partway
+    /// through while they're still airing, as Continue Watching entries that haven't been
+    /// started (duration 0). Found with `upcoming`; see `newEpisode(of:now:)`.
     var newEpisodes: [WatchEntry] = []
 
-    /// Continue Watching: titles in progress, plus new episodes of shows you're caught up
-    /// on, most recent first. A new episode drops out once you start or hide it.
+    /// Continue Watching: titles in progress, plus the next episode of shows you're caught
+    /// up on or partway through, most recent first. A new episode drops out once you start or hide it.
     var continueRow: [WatchEntry] {
         let inProgress = watch.continueWatching
         let ids = Set(inProgress.map(\.title.id))

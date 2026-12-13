@@ -117,6 +117,18 @@ section("Versions behind") {
     expectEqual(Updater.Release(version: "1.0.31", notes: "", zip: URL(string: "https://x")!, sha256: nil).behindText, "1 version behind", "singular")
 }
 
+section("Next to watch") {
+    func ep(_ e: Int) -> Video {
+        try! JSONDecoder().decode(Video.self, from: Data(#"{"id":"bb:2:\#(e)","title":"x","season":2,"episode":\#(e)}"#.utf8))
+    }
+    let eps = (1...10).map(ep)
+    let watched: Set = ["bb:2:4", "bb:2:5"]
+    expectEqual(AppState.nextToWatch(eps, finishedEntry: "", isWatched: watched.contains)?.id, "bb:2:6", "after the furthest watched")
+    expectEqual(AppState.nextToWatch(eps, finishedEntry: "bb:2:9", isWatched: watched.contains)?.id, "bb:2:10", "a finished entry counts")
+    expectEqual(AppState.nextToWatch(eps, finishedEntry: "", isWatched: { _ in false })?.id, "bb:2:1", "nothing watched: the first")
+    expect(AppState.nextToWatch(eps, finishedEntry: "bb:2:10", isWatched: watched.contains) == nil, "after the last: none")
+}
+
 section("Upcoming without repeats") {
     func meta(_ id: String) -> Meta {
         try! JSONDecoder().decode(Meta.self, from: Data(#"{"id":"\#(id)","type":"series","name":"The Apothecary Diaries"}"#.utf8))
