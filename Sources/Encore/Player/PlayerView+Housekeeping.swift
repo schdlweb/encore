@@ -145,8 +145,9 @@ extension PlayerView {
         let regular = (request.video?.season ?? 1) > 0 && !StreamItem.isExtraName(request.video?.title ?? "")
         guard regular, request.video != nil, let name = p.openedFileName() else { return }
         let wrongEntry = request.matcher.isMismatch(name)
-        guard wrongEntry || StreamItem.isExtraName(name),
-              let alt = request.alternatives.first(where: {
+        guard wrongEntry || StreamItem.isExtraName(name) else { return }
+        app.noteStreamFailed(stream, reason: wrongEntry ? "It was a different season's file" : "It was an OVA/special, not this episode")
+        guard let alt = request.alternatives.first(where: {
                   $0.isPlayable && !$0.looksLikeExtra && !request.matcher.isMismatch($0) && !triedURLs.contains($0.url ?? "")
               }) else { return }
         showToast(wrongEntry ? "That file was a different season, trying another stream"

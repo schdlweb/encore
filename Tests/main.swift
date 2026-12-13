@@ -117,6 +117,17 @@ section("Versions behind") {
     expectEqual(Updater.Release(version: "1.0.31", notes: "", zip: URL(string: "https://x")!, sha256: nil).behindText, "1 version behind", "singular")
 }
 
+section("Streams that didn't work") {
+    let first = stream("Show.S01E01.mkv", url: "https://x.invalid/token-a", size: 1_000, name: "Comet 1080p")
+    let refetched = stream("Show.S01E01.mkv", url: "https://x.invalid/token-b", size: 1_000, name: "Comet 1080p")
+    let other = stream("Show.S01E01.720p.mkv", url: "https://x.invalid/token-c", size: 500, name: "Comet 720p")
+    let a = Set(AppState.failureKeys(first)), b = Set(AppState.failureKeys(refetched))
+    expect(!a.isDisjoint(with: b), "the same file under a fresh link is still recognized")
+    expect(a.isDisjoint(with: Set(AppState.failureKeys(other))), "a different file isn't")
+    expect(!PlaybackProblem.sourceFailed("HTTP 404").blamesStream, "a failed switch doesn't blame the stream still playing")
+    expect(PlaybackProblem.streamStopped(at: 60).blamesStream && PlaybackProblem.couldNotPlay.blamesStream, "a stop or a dead file blames the stream playing")
+}
+
 section("Next to watch") {
     func ep(_ e: Int) -> Video {
         try! JSONDecoder().decode(Video.self, from: Data(#"{"id":"bb:2:\#(e)","title":"x","season":2,"episode":\#(e)}"#.utf8))

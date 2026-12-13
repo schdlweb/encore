@@ -18,6 +18,7 @@ extension PlayerView {
             checkingStream = nil
             switch result {
             case .playable(let url):
+                app.noteStreamWorked(s)
                 stream = s
                 app.watch.rememberStream(s, metaId: request.meta.id, videoId: request.videoId)
                 currentURL = url
@@ -34,9 +35,12 @@ extension PlayerView {
                 p.load(url: url.absoluteString, headers: s.requestHeaders, startAt: resumeAt,
                        audioLanguages: audioLanguages)
             case .failed(let reason):
+                app.noteStreamFailed(s, reason: reason)
                 if let onFailure { onFailure(false) } else { p.problem = .sourceFailed(reason) }
             case .unreachable(let reason):
-                // Says nothing about this source, so it stays available to try.
+                // Marked (it was tried and didn't play), but it says little about this
+                // source, so it stays available to try.
+                app.noteStreamFailed(s, reason: "Couldn't reach it (\(reason))")
                 if s.url != stream.url { triedURLs.remove(s.url ?? "") }
                 if let onFailure { onFailure(true) } else { p.problem = .sourceFailed(reason) }
             }
@@ -70,6 +74,7 @@ extension PlayerView {
             p.problem = .streamStopped(at: at)
             return
         }
+        app.noteStreamFailed(stream, reason: "The connection kept dropping")
         showToast("Lost the stream, trying another source")
         resume(with: alt, player: p, at: at) { moveToAnotherStream(p, at: at, tries: tries - 1) }
     }

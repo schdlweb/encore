@@ -461,7 +461,7 @@ struct StreamPicker: View {
                     ScrollView {
                         LazyVStack(spacing: 8) {
                             ForEach(streams) { s in
-                                StreamRow(stream: s) { choose(s) }
+                                StreamRow(stream: s, failure: app.streamFailure(s)) { choose(s) }
                                     .contextMenu { StreamActions(stream: s, title: downloadTitle) }
                             }
                         }
@@ -495,16 +495,27 @@ struct StreamPicker: View {
 
 struct StreamRow: View {
     let stream: StreamItem
+    /// Why it didn't work, if it failed lately.
+    var failure: String? = nil
     let action: () -> Void
     @State private var hovering = false
+    static let failureRed = Color(red: 1, green: 0.32, blue: 0.3)
 
     var body: some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 14) {
-                Text(stream.headline)
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 170, alignment: .leading)
-                    .multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(stream.headline)
+                        .font(.system(size: 13, weight: .semibold))
+                        .multilineTextAlignment(.leading)
+                    if let failure {
+                        Text(failure)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Self.failureRed)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                .frame(width: 170, alignment: .leading)
                 Text(stream.details)
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textSecondary)
@@ -518,12 +529,16 @@ struct StreamRow: View {
             }
             .padding(14)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(hovering && stream.isPlayable ? 0.12 : 0.05)))
+            .overlay {
+                if failure != nil { RoundedRectangle(cornerRadius: 12).strokeBorder(Self.failureRed.opacity(0.85), lineWidth: 0.5) }
+            }
             .contentShape(RoundedRectangle(cornerRadius: 12))
             .opacity(stream.isPlayable ? 1 : 0.45)
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(stream.isPlayable ? "Play this stream" : "This stream has no direct link; it can't be played here")
+        .help(!stream.isPlayable ? "This stream has no direct link; it can't be played here"
+              : failure != nil ? "This stream didn't work earlier; you can still try it" : "Play this stream")
     }
 }
 

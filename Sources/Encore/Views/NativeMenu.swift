@@ -9,7 +9,8 @@ import SwiftUI
 /// their highlight or closed submenus. An NSMenu built on click is never touched again
 /// until it closes, on every macOS version.
 enum MenuEntry {
-    case item(String, checked: Bool = false, enabled: Bool = true, action: () -> Void)
+    /// `warning`: shown with a red warning icon (a source that didn't work).
+    case item(String, checked: Bool = false, enabled: Bool = true, warning: Bool = false, action: () -> Void)
     case submenu(String, [MenuEntry])
     case header(String)
     case separator
@@ -56,13 +57,16 @@ enum NativeMenu {
         menu.autoenablesItems = false
         for entry in entries {
             switch entry {
-            case .item(let title, let checked, let enabled, let run):
+            case .item(let title, let checked, let enabled, let warning, let run):
                 let action = Action(run)
                 actions.append(action)
                 let item = NSMenuItem(title: title, action: #selector(Action.runAction), keyEquivalent: "")
                 item.target = action
                 item.state = checked ? NSControl.StateValue.on : NSControl.StateValue.off
                 item.isEnabled = enabled
+                if warning, let icon = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "Didn't work") {
+                    item.image = icon.withSymbolConfiguration(.init(paletteColors: [.systemRed]))
+                }
                 menu.addItem(item)
             case .submenu(let title, let children):
                 let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")

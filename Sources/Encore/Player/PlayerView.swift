@@ -219,6 +219,11 @@ struct PlayerView: View {
         .onChange(of: player.map(showingFrames) ?? false) { _, showing in
             if showing, !started { withAnimation(.easeOut(duration: 0.35)) { started = true } }
         }
+        // A stream that stops or won't play is marked in the stream pickers.
+        .onChange(of: player?.problem) { _, problem in
+            guard let problem, problem.blamesStream else { return }
+            app.noteStreamFailed(stream, reason: problem.title)
+        }
         .onReceive(NotificationCenter.default.publisher(for: DebugHooks.nextSource)) { _ in
             guard let p = player,
                   let alt = request.alternatives.filter(\.isPlayable).first(where: { $0.url != stream.url && !triedURLs.contains($0.url ?? "") })

@@ -244,6 +244,7 @@ extension PlayerView {
                               select: { p.selectAudio($0); rememberAudio($0, p) }, setDelay: { p.setAudioDelay($0) })
                         .equatable()
                     GearMenu(speed: p.speed, sources: request.alternatives.filter(\.isPlayable), current: stream,
+                             failed: Set(request.alternatives.compactMap { app.streamFailure($0) == nil ? nil : $0.id }),
                              showInfo: showInfo, setSpeed: { p.setSpeed($0) },
                              switchTo: { switchStream(to: $0, player: p) },
                              toggleInfo: { withAnimation { showInfo.toggle() } })

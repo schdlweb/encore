@@ -163,13 +163,15 @@ struct GearMenu: View, Equatable {
     let speed: Double
     let sources: [StreamItem]
     let current: StreamItem
+    /// Ids of sources that didn't work lately (marked in the Source menu).
+    var failed: Set<String> = []
     let showInfo: Bool
     let setSpeed: (Double) -> Void
     let switchTo: (StreamItem) -> Void
     let toggleInfo: () -> Void
 
     static func == (a: Self, b: Self) -> Bool {
-        a.speed == b.speed && a.sources == b.sources && a.current == b.current && a.showInfo == b.showInfo
+        a.speed == b.speed && a.sources == b.sources && a.current == b.current && a.showInfo == b.showInfo && a.failed == b.failed
     }
 
     var body: some View {
@@ -187,7 +189,7 @@ struct GearMenu: View, Equatable {
         ]
         if sources.count > 1 {
             entries.append(.submenu("Source", sources.prefix(25).map { s in
-                .item(String(s.oneLine.prefix(90)), checked: s.url == current.url) { switchTo(s) }
+                .item(String(s.oneLine.prefix(90)), checked: s.url == current.url, warning: failed.contains(s.id)) { switchTo(s) }
             }))
         }
         entries += [.separator, .item(showInfo ? "Hide Media Info" : "Media Info") { toggleInfo() }]

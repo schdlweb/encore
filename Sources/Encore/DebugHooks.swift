@@ -87,6 +87,28 @@ enum DebugHooks {
             }
             print(String(format: "[play] %@ ready after %.2fs", videoId.isEmpty ? metaId : videoId, Date().timeIntervalSince(start)))
             fflush(stdout)
+        case "failpicker" where parts.count >= 3:
+            // failpicker:<type>:<metaId>[:<videoId>] — marks the 2nd and 3rd streams as not
+            // working (as a play would), then opens the stream picker.
+            let (type, metaId, videoId) = splitIds(route)
+            guard let m = await app.fullMeta(type: type, id: metaId) else { return }
+            let video = m.videos.first { $0.id == videoId }
+            let list = (try? await app.streams(for: m, video: video)) ?? []
+            if list.count > 1 { app.noteStreamFailed(list[1], reason: "HTTP 404") }
+            if list.count > 2 { app.noteStreamFailed(list[2], reason: "Playback stopped at 12:04") }
+            app.picker = PickerTarget(meta: m, video: video)
+            print("[failpicker] \(list.count) streams"); fflush(stdout)
+            if let dir = ProcessInfo.processInfo.environment["ENCORE_SNAPSHOT_DIR"] {
+                let rows = VStack(spacing: 8) {
+                    ForEach(Array(list.prefix(5))) { s in StreamRow(stream: s, failure: app.streamFailure(s)) {} }
+                }
+                .padding(16).frame(width: 720).background(Color(white: 0.11)).environment(\.colorScheme, .dark)
+                let r = ImageRenderer(content: rows); r.scale = 2
+                if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                   let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("rows.png"))
+                }
+            }
         case "checkboxes":
             // Clicks the first few checkboxes in the frontmost window and reports what got hidden.
             try? await Task.sleep(for: .seconds(2))

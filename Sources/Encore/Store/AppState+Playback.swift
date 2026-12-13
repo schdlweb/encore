@@ -152,13 +152,56 @@ extension AppState {
         return task
     }
 
+    // MARK: Streams that didn't work
+
+    /// How long a failure is remembered: long enough to come back to the list, short
+    /// enough that a source that was still getting ready isn't marked for good.
+    static let failureMemory: TimeInterval = 30 * 60
+
+    /// A stream didn't work: it didn't check out, or it stopped or wouldn't play.
+    func noteStreamFailed(_ stream: StreamItem, reason: String, now: Date = Date()) {
+        guard reason != "Cancelled" else { return }
+        streamFailures = streamFailures.filter { now.timeIntervalSince($0.value.at) < Self.failureMemory }
+        for key in Self.failureKeys(stream) { streamFailures[key] = (reason, now) }
+    }
+
+    /// It worked after all: no longer marked.
+    func noteStreamWorked(_ stream: StreamItem) {
+        let keys = Self.failureKeys(stream)
+        guard keys.contains(where: { streamFailures[$0] != nil }) else { return }
+        for key in keys { streamFailures[key] = nil }
+    }
+
+    /// Why this stream didn't work, if it failed in the last half hour.
+    func streamFailure(_ stream: StreamItem, now: Date = Date()) -> String? {
+        Self.failureKeys(stream).lazy.compactMap { self.streamFailures[$0] }
+            .first { now.timeIntervalSince($0.at) < Self.failureMemory }?.reason
+    }
+
+    /// A stream is known by its link, and by what it is (source, file and size): asked
+    /// for again, an addon may hand out the same file under a fresh link.
+    nonisolated static func failureKeys(_ s: StreamItem) -> [String] {
+        var keys = s.url.map { [$0] } ?? []
+        if s.filename != nil || s.videoSize != nil {
+            keys.append("file|\(s.name ?? "")|\(s.filename ?? "")|\(s.videoSize ?? 0)")
+        }
+        return keys
+    }
+
     /// Checks a stream, reusing a recent result. Only successes are remembered: debrid
     /// links stay valid for hours, but a failure (e.g. still downloading) may clear up.
     func check(_ stream: StreamItem) async -> StreamProbe.Result {
         guard let key = stream.url else { return await StreamProbe.check(stream) }
         if let hit = probed[key], Date().timeIntervalSince(hit.at) < 20 * 60 { return .playable(hit.url) }
         let result = await StreamProbe.check(stream)
+        // Every stream that was tried and didn't play is marked, unreachable ones too.
+        switch result {
+        case .failed(let reason): noteStreamFailed(stream, reason: reason)
+        case .unreachable(let reason): noteStreamFailed(stream, reason: "Couldn't reach it (\(reason))")
+        case .playable: break
+        }
         if case .playable(let url) = result {
+            noteStreamWorked(stream)
             probed = probed.filter { Date().timeIntervalSince($0.value.at) < 20 * 60 }
             probed[key] = (url, Date())
         }
