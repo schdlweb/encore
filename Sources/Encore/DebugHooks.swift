@@ -237,6 +237,10 @@ enum DebugHooks {
             }
             if let i = app.downloads.items.first { app.downloads.dismiss(i.id) }
             print("[dl] cancelled"); fflush(stdout)
+        case "continuerow":
+            for e in app.continueRow { print("[continuerow] \(e.title.name) \(e.videoId)") }
+            print("[continuerow] \(app.continueRow.count) shown, catalogs loaded: \(app.rows.filter { $0.state == .loaded }.count)/\(app.rows.count)")
+            fflush(stdout)
         case "upcoming":
             await app.loadUpcoming()
             for u in app.upcoming { print("[upcoming] \(u.meta.name) S\(u.video.season ?? 0)E\(u.video.episode ?? 0) \(u.video.released.map { "\($0)" } ?? "?")") }

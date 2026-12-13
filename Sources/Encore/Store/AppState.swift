@@ -200,7 +200,25 @@ final class AppState {
     /// The next episode of shows you were caught up on (once it's out), or are partway
     /// through while they're still airing, as Continue Watching entries that haven't been
     /// started (duration 0). Found with `upcoming`; see `newEpisode(of:now:)`.
-    var newEpisodes: [WatchEntry] = []
+    var newEpisodes: [WatchEntry] = [] {
+        didSet { Self.saveNewEpisodes(newEpisodes) }
+    }
+
+    /// The last list of next episodes, kept between launches: finding them means looking
+    /// up every show you follow, so without it Continue Watching would appear only after
+    /// all of that (well after the catalogs). It's checked again right away.
+    private static let newEpisodesKey = "encore.newEpisodes"
+    private static let isTestRun = ProcessInfo.processInfo.environment["ENCORE_ROUTE"] != nil
+
+    private static func saveNewEpisodes(_ list: [WatchEntry]) {
+        guard !isTestRun, let data = try? JSONEncoder().encode(list) else { return }
+        UserDefaults.standard.set(data, forKey: newEpisodesKey)
+    }
+
+    private static func savedNewEpisodes() -> [WatchEntry] {
+        guard let data = UserDefaults.standard.data(forKey: newEpisodesKey) else { return [] }
+        return (try? JSONDecoder().decode([WatchEntry].self, from: data)) ?? []
+    }
 
     /// Continue Watching: titles in progress, plus the next episode of shows you're caught
     /// up on or partway through, most recent first. A new episode drops out once you start or hide it.
@@ -208,7 +226,8 @@ final class AppState {
         let inProgress = watch.continueWatching
         let ids = Set(inProgress.map(\.title.id))
         let fresh = newEpisodes.filter {
-            !ids.contains($0.title.id) && !watch.isDropped($0.title.id) && watch.entry(for: $0.title.id)?.videoId != $0.videoId
+            !ids.contains($0.title.id) && !watch.isDropped($0.title.id) && !watch.isWatched($0.videoId)
+                && watch.entry(for: $0.title.id)?.videoId != $0.videoId
         }
         return (inProgress + fresh).sorted { $0.updatedAt > $1.updatedAt }
     }
@@ -243,6 +262,7 @@ final class AppState {
     init() {
         jellyfin = JellyfinSync(settings: settings, watch: watch)
         simkl = SimklSync(settings: settings)
+        newEpisodes = Self.savedNewEpisodes()
         Self.current = self
         // Anime backdrops: the addon's anime entry stands in for metahub's (BackdropSwap).
         let app = self   // lives as long as Encore does
