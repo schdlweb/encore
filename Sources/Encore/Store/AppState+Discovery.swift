@@ -54,10 +54,25 @@ extension AppState {
             scheduled += calendar.filter { unavailable.contains($0.meta.id) }
             upcomingCheckedAt = Date().addingTimeInterval(-28 * 60)
         }
-        upcoming = found.sorted { ($0.video.released ?? .distantFuture) < ($1.video.released ?? .distantFuture) }
-        newEpisodes = fresh.filter { !hiddenNewEpisodes.contains($0.videoId) }
-        calendar = scheduled.sorted { ($0.video.released ?? .distantFuture) < ($1.video.released ?? .distantFuture) }
+        // The same show can be followed under two ids (an IMDb one and an anime one) that
+        // lead to the same episodes: each episode counts once.
+        upcoming = Self.uniqueEpisodes(found).sorted { ($0.video.released ?? .distantFuture) < ($1.video.released ?? .distantFuture) }
+        var freshSeen = Set<String>()
+        newEpisodes = fresh.filter { !hiddenNewEpisodes.contains($0.videoId) && freshSeen.insert($0.videoId).inserted }
+        calendar = Self.uniqueEpisodes(scheduled).sorted { ($0.video.released ?? .distantFuture) < ($1.video.released ?? .distantFuture) }
         calendarLoaded = true
+    }
+
+    /// Each episode once, keeping the first: by its id, and by show name, season and
+    /// number (the same show under another id can name its episodes differently).
+    nonisolated static func uniqueEpisodes(_ items: [UpcomingEpisode]) -> [UpcomingEpisode] {
+        var seen = Set<String>()
+        return items.filter { item in
+            let named = "\(item.meta.name.lowercased())|\(item.video.season ?? -1)|\(item.video.episode ?? -1)"
+            let isNew = !seen.contains(item.id) && !seen.contains(named)
+            seen.insert(item.id); seen.insert(named)
+            return isNew
+        }
     }
 
     /// The calendar's span: from the start of last week to five weeks out.

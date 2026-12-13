@@ -117,6 +117,22 @@ section("Versions behind") {
     expectEqual(Updater.Release(version: "1.0.31", notes: "", zip: URL(string: "https://x")!, sha256: nil).behindText, "1 version behind", "singular")
 }
 
+section("Upcoming without repeats") {
+    func meta(_ id: String) -> Meta {
+        try! JSONDecoder().decode(Meta.self, from: Data(#"{"id":"\#(id)","type":"series","name":"The Apothecary Diaries"}"#.utf8))
+    }
+    func video(_ id: String, _ e: Int) -> Video {
+        try! JSONDecoder().decode(Video.self, from: Data(#"{"id":"\#(id)","title":"x","season":3,"episode":\#(e)}"#.utf8))
+    }
+    let a = UpcomingEpisode(meta: meta("tt26743760"), video: video("tt26743760:3:12", 12))
+    let sameId = UpcomingEpisode(meta: meta("tt26743760"), video: video("tt26743760:3:12", 12))
+    let otherId = UpcomingEpisode(meta: meta("kitsu:46474"), video: video("kitsu:46474:12", 12))
+    let next = UpcomingEpisode(meta: meta("tt26743760"), video: video("tt26743760:3:13", 13))
+    expectEqual(AppState.uniqueEpisodes([a, sameId]).count, 1, "same episode id once")
+    expectEqual(AppState.uniqueEpisodes([a, otherId]).count, 1, "same show under another id once")
+    expectEqual(AppState.uniqueEpisodes([a, next]).count, 2, "different episodes both kept")
+}
+
 section("Player control size") {
     expect(ScreenScale.factor(width: 1512, height: 945) < 1.01, "laptop full screen: as designed")
     expectEqual(ScreenScale.factor(width: 2560, height: 1440), 1.5, "27-inch full screen: half again")

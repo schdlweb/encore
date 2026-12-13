@@ -26,8 +26,15 @@ struct PagedRow<Item: Identifiable, Content: View>: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(alignment: .top, spacing: spacing) {
-                ForEach(items) { item in content(item).id(item.id) }
+            // A short row is laid out in full: a lazy one could leave a card-sized hole
+            // when its items changed while it was scrolled (Upcoming refreshing as an
+            // episode airs). Long rows stay lazy.
+            Group {
+                if items.count <= Self.eagerLimit {
+                    HStack(alignment: .top, spacing: spacing) { cards }
+                } else {
+                    LazyHStack(alignment: .top, spacing: spacing) { cards }
+                }
             }
             .scrollTargetLayout()
             .padding(.vertical, verticalPadding)
@@ -52,6 +59,13 @@ struct PagedRow<Item: Identifiable, Content: View>: View {
                 if hovering { withAnimation(.easeOut(duration: 0.15)) { hovering = false } }
             }
         }
+    }
+
+    /// Rows up to this long aren't lazy (see `body`).
+    static var eagerLimit: Int { 30 }
+
+    private var cards: some View {
+        ForEach(items) { item in content(item).id(item.id) }
     }
 
     private var showArrows: Bool { hovering || ProcessInfo.processInfo.environment["ENCORE_SHOW_ARROWS"] != nil }
