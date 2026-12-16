@@ -499,6 +499,8 @@ struct StreamRow: View {
     var failure: String? = nil
     /// The resolution column's width (narrower in the loading screen's list).
     var headlineWidth: CGFloat = 170
+    /// The one playing now (in the player's chooser).
+    var current = false
     let action: () -> Void
     @State private var hovering = false
     static let failureRed = Color(red: 1, green: 0.32, blue: 0.3)
@@ -510,6 +512,11 @@ struct StreamRow: View {
                     Text(stream.headline)
                         .font(.system(size: 13, weight: .semibold))
                         .multilineTextAlignment(.leading)
+                    if current {
+                        Label("Playing", systemImage: "play.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.accent)
+                    }
                     if let failure {
                         Text(failure)
                             .font(.system(size: 11, weight: .semibold))
@@ -532,6 +539,7 @@ struct StreamRow: View {
             .padding(14)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(hovering && stream.isPlayable ? 0.12 : 0.05)))
             .overlay {
+                if current && failure == nil { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.accent.opacity(0.85), lineWidth: 0.5) }
                 if failure != nil { RoundedRectangle(cornerRadius: 12).strokeBorder(Self.failureRed.opacity(0.85), lineWidth: 0.5) }
             }
             .contentShape(RoundedRectangle(cornerRadius: 12))

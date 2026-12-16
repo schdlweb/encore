@@ -24,7 +24,8 @@ enum NativeMenu {
         @objc func runAction() { run() }
     }
 
-    static func show(_ entries: [MenuEntry]) {
+    /// `window`: show it at that window's middle instead of at the pointer (test runs).
+    static func show(_ entries: [MenuEntry], in window: NSWindow? = nil) {
         var actions: [Action] = []
         let menu = build(entries, actions: &actions)
         // AppKit lays a submenu out the first time the pointer reaches it, which made moving
@@ -36,7 +37,11 @@ enum NativeMenu {
         }
         prepare(menu)
         // popUp blocks until the menu closes, so `actions` (the item targets) stay alive.
-        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        if let view = window?.contentView {
+            menu.popUp(positioning: nil, at: NSPoint(x: view.bounds.midX, y: view.bounds.midY + 200), in: view)
+        } else {
+            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        }
         _ = actions
     }
 
@@ -80,7 +85,12 @@ enum NativeMenu {
                 item.target = action
                 item.state = checked ? NSControl.StateValue.on : NSControl.StateValue.off
                 item.isEnabled = enabled
-                if warning { item.image = warningIcon }
+                if warning {
+                    item.image = warningIcon
+                    // Red as well, so it shows even where a menu leaves images out.
+                    item.attributedTitle = NSAttributedString(string: title, attributes: [
+                        .foregroundColor: NSColor.systemRed, .font: NSFont.menuFont(ofSize: 0)])
+                }
                 menu.addItem(item)
             case .submenu(let title, let children):
                 let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")

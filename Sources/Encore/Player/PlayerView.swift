@@ -74,6 +74,8 @@ struct PlayerView: View {
     /// A player menu (speed, source, audio, subtitles) is open: never auto-hide under it,
     /// or the menu loses its button and the pick is dropped.
     @State var menuOpen = false
+    /// The stream chooser over the player (from the gear's Source…).
+    @State var showSources = false
     /// The pointer is over the playbar panel.
     @State var pointerOnBar = false
     @State var lastActivity = Date()
@@ -223,6 +225,24 @@ struct PlayerView: View {
         .onChange(of: player?.problem) { _, problem in
             guard let problem, problem.blamesStream else { return }
             app.noteStreamFailed(stream, reason: problem.title)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: DebugHooks.sourceMenu)) { _ in
+            let alts = request.alternatives.filter { $0.isPlayable && $0.url != stream.url }
+            if alts.count > 0 { app.noteStreamFailed(alts[0], reason: "HTTP 404") }
+            if alts.count > 1 { app.noteStreamFailed(alts[1], reason: "Got a 414 KB file instead of the video") }
+            guard let p = player else { return }
+            let gear = gearMenu(p)
+            let items: [MenuEntry] = gear.sources.prefix(25).map { s in
+                .item(String(s.menuLabel.prefix(90)), checked: s.url == stream.url, warning: app.streamFailure(s) != nil) {}
+            }
+            DispatchQueue.main.async { NativeMenu.show(items, in: hostWindow) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: DebugHooks.openSources)) { _ in
+            let alts = request.alternatives.filter { $0.isPlayable && $0.url != stream.url }
+            if alts.count > 0 { app.noteStreamFailed(alts[0], reason: "HTTP 404") }
+            if alts.count > 1 { app.noteStreamFailed(alts[1], reason: "Got a 414 KB file instead of the video") }
+            withAnimation { showSources = true }
+            poke()
         }
         .onReceive(NotificationCenter.default.publisher(for: DebugHooks.dumpGear)) { _ in
             guard let p = player else { return }

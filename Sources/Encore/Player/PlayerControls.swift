@@ -169,6 +169,8 @@ struct GearMenu: View, Equatable {
     let setSpeed: (Double) -> Void
     let switchTo: (StreamItem) -> Void
     let toggleInfo: () -> Void
+    /// Opens the stream chooser over the player instead of listing sources in the menu.
+    var openSources: (() -> Void)? = nil
 
     static func == (a: Self, b: Self) -> Bool {
         a.speed == b.speed && a.sources == b.sources && a.current == b.current && a.showInfo == b.showInfo && a.failed == b.failed
@@ -188,9 +190,13 @@ struct GearMenu: View, Equatable {
             }),
         ]
         if sources.count > 1 {
-            entries.append(.submenu("Source", sources.prefix(25).map { s in
-                .item(String(s.oneLine.prefix(90)), checked: s.url == current.url, warning: failed.contains(s.id)) { switchTo(s) }
-            }))
+            if let openSources {
+                entries.append(.item("Source…") { openSources() })
+            } else {
+                entries.append(.submenu("Source", sources.prefix(25).map { s in
+                    .item(String(s.menuLabel.prefix(90)), checked: s.url == current.url, warning: failed.contains(s.id)) { switchTo(s) }
+                }))
+            }
         }
         entries += [.separator, .item(showInfo ? "Hide Media Info" : "Media Info") { toggleInfo() }]
         return entries

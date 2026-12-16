@@ -13,6 +13,8 @@ enum DebugHooks {
     /// Switches the player to the next playable source, as the gear menu would.
     static let nextSource = Notification.Name("EncoreDebugNextSource")
     static let dumpGear = Notification.Name("EncoreDebugDumpGear")
+    static let openSources = Notification.Name("EncoreDebugOpenSources")
+    static let sourceMenu = Notification.Name("EncoreDebugSourceMenu")
 
     static func install(app: AppState) {
         let env = ProcessInfo.processInfo.environment
@@ -356,6 +358,12 @@ enum DebugHooks {
             }
             try? await Task.sleep(for: .milliseconds(500))
             print("[escape] loading screen \(app.playStatus == nil ? "closed" : "still open")"); fflush(stdout)
+        case "sourcemenu":
+            // Opens the Source menu's items as a menu in the player window, 2nd and 3rd marked failed.
+            NotificationCenter.default.post(name: sourceMenu, object: nil)
+        case "sources":
+            // Opens the stream chooser over the player, with the 2nd and 3rd sources marked failed.
+            NotificationCenter.default.post(name: openSources, object: nil)
         case "gear":
             // Prints the gear menu as it would open now (⚠ marks a source that didn't work).
             NotificationCenter.default.post(name: dumpGear, object: nil)

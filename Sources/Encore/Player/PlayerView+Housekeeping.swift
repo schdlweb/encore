@@ -49,7 +49,7 @@ extension PlayerView {
         } ?? false
         if outside { pointerOnBar = false; hoverTime = nil }
         // Never while the pointer is on the playbar (e.g. looking through previews).
-        if controlsVisible, idle, !menuOpen, !pointerOnBar, hoverTime == nil, p.fileLoaded, scrubbing == nil {
+        if controlsVisible, idle, !menuOpen, !showSources, !pointerOnBar, hoverTime == nil, p.fileLoaded, scrubbing == nil {
             controlsVisible = false
             NSCursor.setHiddenUntilMouseMoves(true)
         }

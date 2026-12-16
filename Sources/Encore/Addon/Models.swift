@@ -461,6 +461,17 @@ struct StreamItem: Decodable, Hashable, Identifiable {
     }
     var details: String { description ?? title ?? filename ?? "" }
 
+    /// One line for a menu: the resolution, then what tells copies apart (service and
+    /// size, languages), without the episode number every copy shares.
+    var menuLabel: String {
+        let head = headline.split(separator: "\n").joined(separator: " ")
+        let lines = details.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        let rest = lines.dropFirst(lines.count > 1 ? 1 : 0)
+            .map { $0.replacingOccurrences(of: " | ", with: " · ") }
+            .filter { !$0.isEmpty }
+        return ([head] + rest).joined(separator: " · ")
+    }
+
     enum K: String, CodingKey { case name, title, description, url, infoHash, fileIdx, externalUrl, behaviorHints }
     struct Hints: Decodable {
         var bingeGroup: String?

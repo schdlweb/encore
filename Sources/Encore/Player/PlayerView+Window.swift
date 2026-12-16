@@ -69,6 +69,8 @@ extension PlayerView {
         case .space: p.togglePause()
         case .upArrow: p.setVolume(p.volume + 5)
         case .downArrow: p.setVolume(p.volume - 5)
+        case .escape where showSources:
+            withAnimation(.easeOut(duration: 0.15)) { showSources = false }
         case .escape:
             if let w = hostWindow ?? NSApp.keyWindow, w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil) } else { close() }
         default:

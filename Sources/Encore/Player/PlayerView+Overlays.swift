@@ -48,6 +48,19 @@ extension PlayerView {
         .animation(.easeInOut(duration: 0.25), value: controlsVisible)
         .allowsHitTesting(controlsVisible)
 
+        if showSources {
+            // A click outside closes it.
+            Color.black.opacity(0.001).contentShape(Rectangle())
+                .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { showSources = false } }
+            sourceChooser(p)
+                .scaleEffect(controlScale, anchor: .bottomTrailing)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.trailing, 24)
+                .padding(.bottom, controlsHeight + 8)
+                .padding(.top, 90)
+                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .bottomTrailing)))
+        }
+
         // Up Next (which also stands in for Skip Credits): shown when the credits start,
         // fades after a few seconds, and comes back with the controls when you move.
         VStack {
@@ -473,12 +486,51 @@ extension PlayerView {
         Button("Close") { close() }.buttonStyle(PillButtonStyle())
     }
 
+    /// The sources, as in the stream picker: the one playing marked, ones that didn't work
+    /// outlined in red with why. Picking one switches to it.
+    func sourceChooser(_ p: MPVController) -> some View {
+        let sources = request.alternatives.filter(\.isPlayable)
+        let rows = VStack(spacing: 8) {
+            ForEach(sources.indices, id: \.self) { i in
+                let s = sources[i]
+                StreamRow(stream: s, failure: app.streamFailure(s), headlineWidth: 92, current: s.url == stream.url) {
+                    withAnimation(.easeOut(duration: 0.15)) { showSources = false }
+                    if s.url != stream.url { switchStream(to: s, player: p) }
+                }
+            }
+        }
+        .padding(.horizontal, 10).padding(.bottom, 10)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Source").font(.system(size: 15, weight: .semibold))
+                Spacer()
+                Button { withAnimation(.easeOut(duration: 0.15)) { showSources = false } } label: {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+                        .frame(width: 24, height: 24)
+                        .background(.white.opacity(0.12), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Close (Esc)")
+            }
+            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
+            ViewThatFits(in: .vertical) {
+                rows
+                ScrollView { rows }
+            }
+        }
+        .frame(width: 470)
+        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .glass(cornerRadius: 16)
+        .foregroundStyle(.white)
+    }
+
     func gearMenu(_ p: MPVController) -> GearMenu {
         GearMenu(speed: p.speed, sources: request.alternatives.filter(\.isPlayable), current: stream,
                  failed: Set(request.alternatives.compactMap { app.streamFailure($0) == nil ? nil : $0.id }),
                  showInfo: showInfo, setSpeed: { p.setSpeed($0) },
                  switchTo: { switchStream(to: $0, player: p) },
-                 toggleInfo: { withAnimation { showInfo.toggle() } })
+                 toggleInfo: { withAnimation { showInfo.toggle() } },
+                 openSources: { withAnimation(.easeOut(duration: 0.15)) { showSources = true } })
     }
 
     func circleButton(_ icon: String, help: String, action: @escaping () -> Void) -> some View {
