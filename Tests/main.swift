@@ -117,6 +117,19 @@ section("Versions behind") {
     expectEqual(Updater.Release(version: "1.0.31", notes: "", zip: URL(string: "https://x")!, sha256: nil).behindText, "1 version behind", "singular")
 }
 
+section("Continue Watching: one card per episode") {
+    func entry(_ id: String, _ name: String, _ video: String, s: Int?, e: Int?, at: Double) -> WatchEntry {
+        let json = #"{"title":{"id":"\#(id)","name":"\#(name)","type":"series"},"videoId":"\#(video)","season":\#(s.map(String.init) ?? "null"),"episode":\#(e.map(String.init) ?? "null"),"position":53,"duration":1500,"updatedAt":\#(at)}"#
+        return try! JSONDecoder().decode(WatchEntry.self, from: Data(json.utf8))
+    }
+    let anime = entry("mal:59978", "Frieren: Beyond Journey's End", "tt22248376:1:2", s: 1, e: 2, at: 200)
+    let imdb = entry("tt22248376", "Frieren: Beyond Journey's End", "tt22248376:1:2", s: 1, e: 2, at: 100)
+    let kitsu = entry("kitsu:1", "Frieren: Beyond Journey's End", "kitsu:1:2", s: 1, e: 2, at: 50)
+    let other = entry("tt1", "Blue Box", "tt1:2:6", s: 2, e: 6, at: 150)
+    let row = AppState.oneCardPerEpisode([anime, other, imdb, kitsu])
+    expectEqual(row.map(\.title.id), ["mal:59978", "tt1"], "the same episode under other ids shows once, the most recent")
+}
+
 section("Streams that didn't work") {
     let first = stream("Show.S01E01.mkv", url: "https://x.invalid/token-a", size: 1_000, name: "Comet 1080p")
     let refetched = stream("Show.S01E01.mkv", url: "https://x.invalid/token-b", size: 1_000, name: "Comet 1080p")

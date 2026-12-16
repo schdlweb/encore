@@ -231,7 +231,20 @@ final class AppState {
             !ids.contains($0.title.id) && !watch.isDropped($0.title.id) && !watch.isWatched($0.videoId)
                 && watch.entry(for: $0.title.id)?.videoId != $0.videoId
         }
-        return (inProgress + fresh).sorted { $0.updatedAt > $1.updatedAt }
+        return Self.oneCardPerEpisode((inProgress + fresh).sorted { $0.updatedAt > $1.updatedAt })
+    }
+
+    /// A show can be saved under two ids (an anime one and an IMDb one) for the same
+    /// episode: it shows once, the most recent. Matched by episode id, or by name, season
+    /// and episode when the ids differ too.
+    nonisolated static func oneCardPerEpisode(_ entries: [WatchEntry]) -> [WatchEntry] {
+        var seen = Set<String>()
+        return entries.filter { e in
+            let named = "\(normalizedName(e.title.name))|\(e.season ?? -1)|\(e.episode ?? -1)"
+            let isNew = !seen.contains(e.videoId) && !seen.contains(named)
+            seen.insert(e.videoId); seen.insert(named)
+            return isNew
+        }
     }
     @ObservationIgnored var upcomingCheckedAt: Date?
     /// Titles picked from what you've watched, best first.
@@ -320,7 +333,12 @@ final class AppState {
     }
 
     func removeFromContinue(_ entry: WatchEntry) {
-        watch.removeFromContinue(entry.title.id)
+        // Its twins too (the same episode saved under another id), or one would take its place.
+        let named = "\(Self.normalizedName(entry.title.name))|\(entry.season ?? -1)|\(entry.episode ?? -1)"
+        let twins = watch.continueWatching.filter {
+            $0.videoId == entry.videoId || "\(Self.normalizedName($0.title.name))|\($0.season ?? -1)|\($0.episode ?? -1)" == named
+        }
+        for id in Set(twins.map(\.title.id) + [entry.title.id]) { watch.removeFromContinue(id) }
         let imdb = cachedMeta(entry.title.id, allowStale: true)?.imdbId ?? entry.title.id
         jellyfin.clearResume(imdb: imdb, type: entry.title.type, season: entry.season, episode: entry.episode)
     }
