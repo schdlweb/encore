@@ -76,12 +76,22 @@ enum StreamProbe {
         } catch let e as URLError where e.code == .timedOut {
             return .unreachable("Timed out waiting for the debrid service")
         } catch is CancellationError {
-            return .failed("Cancelled")
+            return .failed(cancelled)
+        } catch let e as URLError where e.code == .cancelled {
+            return .failed(cancelled)
         } catch let e as URLError where isConnectionProblem(e.code) {
             return .unreachable(e.localizedDescription)
         } catch {
             return .failed(error.localizedDescription)
         }
+    }
+
+    /// The reason given when a check was called off (leaving, or picking something else).
+    /// It says nothing about the stream, so it's never shown or counted as a failure.
+    static let cancelled = "Cancelled"
+
+    static func isCancelled(_ reason: String) -> Bool {
+        reason.range(of: "cancel", options: .caseInsensitive) != nil
     }
 
     static func isConnectionProblem(_ code: URLError.Code) -> Bool {

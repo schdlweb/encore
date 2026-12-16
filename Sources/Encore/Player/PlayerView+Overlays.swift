@@ -243,12 +243,7 @@ extension PlayerView {
                     AudioMenu(tracks: p.audioTracks, selected: p.selectedAudio,
                               select: { p.selectAudio($0); rememberAudio($0, p) }, setDelay: { p.setAudioDelay($0) })
                         .equatable()
-                    GearMenu(speed: p.speed, sources: request.alternatives.filter(\.isPlayable), current: stream,
-                             failed: Set(request.alternatives.compactMap { app.streamFailure($0) == nil ? nil : $0.id }),
-                             showInfo: showInfo, setSpeed: { p.setSpeed($0) },
-                             switchTo: { switchStream(to: $0, player: p) },
-                             toggleInfo: { withAnimation { showInfo.toggle() } })
-                        .equatable()
+                    gearMenu(p).equatable()
                     controlIcon(isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                                 size: 13, help: "Full screen (F)") { toggleFullScreen() }
                 }
@@ -476,6 +471,14 @@ extension PlayerView {
                 .buttonStyle(PillButtonStyle())
         }
         Button("Close") { close() }.buttonStyle(PillButtonStyle())
+    }
+
+    func gearMenu(_ p: MPVController) -> GearMenu {
+        GearMenu(speed: p.speed, sources: request.alternatives.filter(\.isPlayable), current: stream,
+                 failed: Set(request.alternatives.compactMap { app.streamFailure($0) == nil ? nil : $0.id }),
+                 showInfo: showInfo, setSpeed: { p.setSpeed($0) },
+                 switchTo: { switchStream(to: $0, player: p) },
+                 toggleInfo: { withAnimation { showInfo.toggle() } })
     }
 
     func circleButton(_ icon: String, help: String, action: @escaping () -> Void) -> some View {

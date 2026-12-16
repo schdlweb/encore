@@ -181,7 +181,7 @@ struct GearMenu: View, Equatable {
             }
     }
 
-    private func entries() -> [MenuEntry] {
+    func entries() -> [MenuEntry] {
         var entries: [MenuEntry] = [
             .submenu("Speed (\(String(format: "%gx", speed)))", [0.5, 0.75, 1, 1.25, 1.5, 2].map { s in
                 .item(s == 1 ? "Normal" : String(format: "%gx", s), checked: abs(speed - s) < 0.01) { setSpeed(s) }

@@ -30,9 +30,10 @@ extension AppState {
                 playStatus = nil
                 play(meta: meta, video: video, stream: stream, url: url, alternatives: alternatives, audioLanguages: alang)
             case .failed(let reason), .unreachable(let reason):
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, !StreamProbe.isCancelled(reason) else { return }
+                // The list stays on the loading screen, so another can be picked right there.
                 playStatus = PlayStatus(meta: meta, video: video, phase: .failed,
-                                        message: "That stream didn't work", detail: reason)
+                                        message: "That stream didn't work", detail: reason, streams: alternatives)
             }
         }
     }
@@ -91,6 +92,8 @@ extension AppState {
                 playback?.matcher = matcher
                 playback?.comingUp = comingUp
                 return
+            case .failed(let reason) where StreamProbe.isCancelled(reason):
+                continue
             case .failed(let reason):
                 status.failures.append("\(stream.oneLine): \(reason)")
             case .unreachable(let reason):
@@ -100,6 +103,7 @@ extension AppState {
         }
 
         status.phase = .failed
+        status.streams = streams
         if streams.isEmpty {
             status.message = "No streams found"
             status.detail = "Your addon didn't return anything for this."
@@ -160,7 +164,7 @@ extension AppState {
 
     /// A stream didn't work: it didn't check out, or it stopped or wouldn't play.
     func noteStreamFailed(_ stream: StreamItem, reason: String, now: Date = Date()) {
-        guard reason != "Cancelled" else { return }
+        guard !StreamProbe.isCancelled(reason) else { return }
         streamFailures = streamFailures.filter { now.timeIntervalSince($0.value.at) < Self.failureMemory }
         for key in Self.failureKeys(stream) { streamFailures[key] = (reason, now) }
     }

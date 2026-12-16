@@ -224,6 +224,10 @@ struct PlayerView: View {
             guard let problem, problem.blamesStream else { return }
             app.noteStreamFailed(stream, reason: problem.title)
         }
+        .onReceive(NotificationCenter.default.publisher(for: DebugHooks.dumpGear)) { _ in
+            guard let p = player else { return }
+            print("[gear]\n" + NativeMenu.describe(gearMenu(p).entries())); fflush(stdout)
+        }
         .onReceive(NotificationCenter.default.publisher(for: DebugHooks.nextSource)) { _ in
             guard let p = player,
                   let alt = request.alternatives.filter(\.isPlayable).first(where: { $0.url != stream.url && !triedURLs.contains($0.url ?? "") })

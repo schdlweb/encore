@@ -34,6 +34,8 @@ extension PlayerView {
                 playingSince = nil
                 p.load(url: url.absoluteString, headers: s.requestHeaders, startAt: resumeAt,
                        audioLanguages: audioLanguages)
+            case .failed(let reason) where StreamProbe.isCancelled(reason):
+                break // called off, not a failure
             case .failed(let reason):
                 app.noteStreamFailed(s, reason: reason)
                 if let onFailure { onFailure(false) } else { p.problem = .sourceFailed(reason) }

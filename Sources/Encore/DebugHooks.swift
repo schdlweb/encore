@@ -12,6 +12,7 @@ enum DebugHooks {
     static let pickTrack = Notification.Name("EncoreDebugPickTrack")
     /// Switches the player to the next playable source, as the gear menu would.
     static let nextSource = Notification.Name("EncoreDebugNextSource")
+    static let dumpGear = Notification.Name("EncoreDebugDumpGear")
 
     static func install(app: AppState) {
         let env = ProcessInfo.processInfo.environment
@@ -87,6 +88,19 @@ enum DebugHooks {
             }
             print(String(format: "[play] %@ ready after %.2fs", videoId.isEmpty ? metaId : videoId, Date().timeIntervalSince(start)))
             fflush(stdout)
+        case "failscreen" where parts.count >= 3:
+            // failscreen:<type>:<metaId>[:<videoId>] — the loading screen after a picked
+            // stream failed, with the list to choose another from.
+            let (type, metaId, videoId) = splitIds(route)
+            guard let m = await app.fullMeta(type: type, id: metaId) else { return }
+            let video = m.videos.first { $0.id == videoId }
+            let list = (try? await app.streams(for: m, video: video)) ?? []
+            if list.count > 0 { app.noteStreamFailed(list[0], reason: "AIOStreams error") }
+            if list.count > 1 { app.noteStreamFailed(list[1], reason: "Got a 414 KB file instead of the video") }
+            app.playStatus = PlayStatus(meta: m, video: video, phase: .failed, message: "That stream didn't work",
+                                        detail: "AIOStreams error",
+                                        streams: ProcessInfo.processInfo.environment["ENCORE_NO_LIST"] == nil ? list : [])
+            print("[failscreen] \(list.count) streams"); fflush(stdout)
         case "failpicker" where parts.count >= 3:
             // failpicker:<type>:<metaId>[:<videoId>] — marks the 2nd and 3rd streams as not
             // working (as a play would), then opens the stream picker.
@@ -332,6 +346,19 @@ enum DebugHooks {
         case "updatecheck":
             await app.updater.check(userInitiated: true)
             print("[update] current=\(app.updater.currentVersion) state=\(app.updater.state)"); fflush(stdout)
+        case "escape":
+            // Presses Escape in the frontmost window, then says whether the loading screen left.
+            let window = NSApp.keyWindow ?? NSApp.windows.first(where: \.isVisible)
+            if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                        windowNumber: window?.windowNumber ?? 0, context: nil, characters: "\u{1b}",
+                                        charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) {
+                NSApp.postEvent(e, atStart: false)
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+            print("[escape] loading screen \(app.playStatus == nil ? "closed" : "still open")"); fflush(stdout)
+        case "gear":
+            // Prints the gear menu as it would open now (⚠ marks a source that didn't work).
+            NotificationCenter.default.post(name: dumpGear, object: nil)
         case "showproblem":
             // The error screen, without having to break a stream first.
             MPVController.current?.problem = .streamStopped(at: 1041)

@@ -134,6 +134,8 @@ struct PlayStatus: Equatable {
     var message: String
     var detail: String?
     var failures: [String] = []
+    /// After a failure: the streams to pick another from, right on the loading screen.
+    var streams: [StreamItem] = []
     /// Going on to the next episode from the player: shown full screen ("Coming up").
     var comingUp = false
 

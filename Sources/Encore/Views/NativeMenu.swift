@@ -45,12 +45,28 @@ enum NativeMenu {
         var actions: [Action] = []
         func walk(_ m: NSMenu, _ depth: Int) -> [String] {
             m.items.flatMap { i -> [String] in
-                let line = String(repeating: "  ", count: depth) + (i.isSeparatorItem ? "—" : (i.state == .on ? "✓ " : "") + i.title)
+                let line = String(repeating: "  ", count: depth) + (i.isSeparatorItem ? "—" : (i.state == .on ? "✓ " : "") + (i.image != nil ? "⚠ " : "") + i.title)
                 return [line] + (i.submenu.map { walk($0, depth + 1) } ?? [])
             }
         }
         return walk(build(entries, actions: &actions), 0).joined(separator: "\n")
     }
+
+    /// A red warning triangle drawn into a plain (not template) image: a menu draws a
+    /// template symbol in its text color, which would lose the red.
+    static let warningIcon: NSImage? = {
+        guard let symbol = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "Didn't work")?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .semibold)) else { return nil }
+        let image = NSImage(size: symbol.size, flipped: false) { rect in
+            symbol.draw(in: rect)
+            NSColor.systemRed.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+        image.isTemplate = false
+        image.accessibilityDescription = "Didn't work"
+        return image
+    }()
 
     private static func build(_ entries: [MenuEntry], actions: inout [Action]) -> NSMenu {
         let menu = NSMenu()
@@ -64,9 +80,7 @@ enum NativeMenu {
                 item.target = action
                 item.state = checked ? NSControl.StateValue.on : NSControl.StateValue.off
                 item.isEnabled = enabled
-                if warning, let icon = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "Didn't work") {
-                    item.image = icon.withSymbolConfiguration(.init(paletteColors: [.systemRed]))
-                }
+                if warning { item.image = warningIcon }
                 menu.addItem(item)
             case .submenu(let title, let children):
                 let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")

@@ -497,6 +497,8 @@ struct StreamRow: View {
     let stream: StreamItem
     /// Why it didn't work, if it failed lately.
     var failure: String? = nil
+    /// The resolution column's width (narrower in the loading screen's list).
+    var headlineWidth: CGFloat = 170
     let action: () -> Void
     @State private var hovering = false
     static let failureRed = Color(red: 1, green: 0.32, blue: 0.3)
@@ -515,7 +517,7 @@ struct StreamRow: View {
                             .multilineTextAlignment(.leading)
                     }
                 }
-                .frame(width: 170, alignment: .leading)
+                .frame(width: headlineWidth, alignment: .leading)
                 Text(stream.details)
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textSecondary)

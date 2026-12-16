@@ -243,6 +243,9 @@ struct LoadingBackdrop<Footer: View>: View {
     let eyebrow: String
     /// Room kept clear at the bottom (the player's controls, when they're over it).
     var bottomInset: CGFloat = 0
+    /// Room kept clear on the right (a list of streams over it).
+    var trailingInset: CGFloat = 0
+    var eyebrowColor: Color = Theme.accent
     /// The footer, given how much bigger than usual to draw (see `ScreenScale`).
     @ViewBuilder var footer: (CGFloat) -> Footer
 
@@ -269,7 +272,7 @@ struct LoadingBackdrop<Footer: View>: View {
                     Spacer()
                     Text(eyebrow)
                         .font(.system(size: 13 * k, weight: .bold)).kerning(1.6 * k)
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(eyebrowColor)
                     ShowTitle(meta: meta, width: (short ? 180 : narrow ? 220 : 300) * k)
                         .padding(.top, (short ? 10 : 14) * k)
                     if let v = video {
@@ -295,6 +298,7 @@ struct LoadingBackdrop<Footer: View>: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, (narrow ? 50 : 90) * k)
+                .padding(.trailing, trailingInset)
                 .padding(.bottom, bottomInset + (short ? 24 : geo.size.height < 600 ? 40 : 80))
             }
         }
@@ -330,8 +334,44 @@ struct ComingUpScreen: View {
     @Environment(AppState.self) private var app
     @State private var escapeMonitor: Any?
 
+    /// A failure with streams to choose from: they're listed on the right, to pick another.
+    private var showsStreams: Bool { status.phase == .failed && status.streams.contains(where: \.isPlayable) }
+
     var body: some View {
-        LoadingBackdrop(meta: status.meta, video: status.video, eyebrow: eyebrow) { k in footer(k) }
+        GeometryReader { geo in
+            let listWidth = min(560, max(360, geo.size.width * 0.42))
+            LoadingBackdrop(meta: status.meta, video: status.video,
+                            eyebrow: showsStreams ? "COULDN'T START" : eyebrow,
+                            trailingInset: showsStreams ? listWidth : 0,
+                            eyebrowColor: showsStreams ? Self.failureOrange : Theme.accent) { k in footer(k) }
+                // "✕ Close" under the window buttons, as in the player.
+                .overlay(alignment: .topLeading) {
+                    if showsStreams {
+                        Button { app.cancelPlay() } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: "xmark").font(.system(size: 13, weight: .semibold))
+                                Text("Close").font(.system(size: 13, weight: .medium))
+                            }
+                            .padding(.horizontal, 8).padding(.vertical, 5)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Close (Esc)")
+                        .keyboardShortcut(.cancelAction)
+                        .shadow(color: .black.opacity(0.5), radius: 6)
+                        .padding(.leading, 12).padding(.top, 38)
+                    }
+                }
+                .overlay(alignment: .trailing) {
+                    if showsStreams {
+                        streamList
+                            .frame(width: listWidth - 40)
+                            .padding(.vertical, 40)
+                            .padding(.trailing, 32)
+                            .transition(.opacity)
+                    }
+                }
+        }
         .foregroundStyle(.white)
         // Escape leaves, as Cancel (or Dismiss) does. Caught ahead of the player, whose own
         // Escape would close it or leave full screen instead.
@@ -348,6 +388,70 @@ struct ComingUpScreen: View {
         }
     }
 
+    private var streamList: some View {
+        // Only ones that can play here; by position, since an addon's error entries can
+        // share an id. A short list takes only the room it needs; a long one scrolls.
+        let playable = status.streams.filter(\.isPlayable)
+        let rows = VStack(spacing: 8) {
+            ForEach(playable.indices, id: \.self) { i in
+                StreamRow(stream: playable[i], failure: app.streamFailure(playable[i]), headlineWidth: 112) { choose(playable[i]) }
+            }
+        }
+        .padding(.horizontal, 12).padding(.bottom, 12)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 17)).foregroundStyle(Self.failureOrange)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(status.message).font(.system(size: 19, weight: .bold))
+                    if let d = status.detail {
+                        Text(d).font(.system(size: 13)).foregroundStyle(.white.opacity(0.65)).lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 8)
+            }
+            .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 16)
+            Rectangle().fill(.white.opacity(0.1)).frame(height: 1).padding(.horizontal, 18)
+            Text("CHOOSE ANOTHER")
+                .font(.system(size: 11, weight: .bold)).kerning(1.2)
+                .foregroundStyle(.white.opacity(0.5))
+                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 10)
+            ViewThatFits(in: .vertical) {
+                rows
+                ScrollView { rows }
+            }
+        }
+        .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .glass(cornerRadius: 18)
+    }
+
+    private func choose(_ s: StreamItem) {
+        guard s.isPlayable else { return }
+        app.requestPlay(meta: status.meta, video: status.video, stream: s, alternatives: status.streams)
+    }
+
+    static let failureOrange = Color(red: 1, green: 0.62, blue: 0.25)
+
+    /// What went wrong, in type that reads from across the room, with what was tried.
+    private func failureMessage(_ k: CGFloat) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12 * k) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 22 * k))
+                .foregroundStyle(.orange)
+                .frame(width: 26 * k)
+            VStack(alignment: .leading, spacing: 6 * k) {
+                Text(status.message).font(.system(size: 26 * k, weight: .bold))
+                if let d = status.detail {
+                    Text(d).font(.system(size: 16 * k)).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
+                }
+                ForEach(status.failures.prefix(4), id: \.self) { f in
+                    Text("• " + f).font(.system(size: 12 * k)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                }
+            }
+        }
+    }
+
     private var eyebrow: String {
         if status.comingUp { return "COMING UP" }
         let resumeAt = app.watch.resumePosition(metaId: status.meta.id, videoId: status.videoId) ?? 0
@@ -356,18 +460,12 @@ struct ComingUpScreen: View {
 
     @ViewBuilder
     private func footer(_ k: CGFloat) -> some View {
-        if status.phase == .failed {
+        if status.phase == .failed && showsStreams {
+            // The panel on the right says what went wrong and how to go on.
+            EmptyView()
+        } else if status.phase == .failed {
             HStack(alignment: .top, spacing: 16) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(status.message).font(.system(size: 15, weight: .semibold))
-                    if let d = status.detail {
-                        Text(d).font(.system(size: 13)).foregroundStyle(.white.opacity(0.6)).lineLimit(2)
-                    }
-                    ForEach(status.failures.prefix(4), id: \.self) { f in
-                        Text("• " + f).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
-                    }
-                }
+                failureMessage(k)
                 Spacer()
                 Button("Choose Stream…") {
                     let target = PickerTarget(meta: status.meta, video: status.video)
