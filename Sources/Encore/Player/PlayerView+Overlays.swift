@@ -515,7 +515,15 @@ extension PlayerView {
             .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
             ViewThatFits(in: .vertical) {
                 rows
-                ScrollView { rows }
+                // A long list opens on the one playing.
+                ScrollViewReader { proxy in
+                    ScrollView { rows }
+                        .onAppear {
+                            if let i = sources.firstIndex(where: { $0.url == stream.url }) {
+                                proxy.scrollTo(i, anchor: .center)
+                            }
+                        }
+                }
             }
         }
         .frame(width: 470)
