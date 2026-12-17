@@ -72,8 +72,9 @@ extension PlayerView {
             .padding(.horizontal, 40)
             .padding(.bottom, overlayButtonsLift)
         }
-        .opacity(upNextFresh || controlsVisible ? 1 : 0)
-        .allowsHitTesting(upNextFresh || controlsVisible)
+        // Out of the way while the Source chooser is open (they share the corner).
+        .opacity((upNextFresh || controlsVisible) && !showSources ? 1 : 0)
+        .allowsHitTesting((upNextFresh || controlsVisible) && !showSources)
         .animation(.easeInOut(duration: 0.4), value: upNextFresh)
         .animation(.easeInOut(duration: 0.25), value: controlsVisible)
         .onChange(of: upNextDue) { _, due in
@@ -106,8 +107,8 @@ extension PlayerView {
         }
         // Shown for a few seconds when an intro/credits starts, then only with the controls
         // (moving the mouse brings it back).
-        .opacity(skipPromptFresh || controlsVisible ? 1 : 0)
-        .allowsHitTesting(skipPromptFresh || controlsVisible)
+        .opacity((skipPromptFresh || controlsVisible) && !showSources ? 1 : 0)
+        .allowsHitTesting((skipPromptFresh || controlsVisible) && !showSources)
         .animation(.easeInOut(duration: 0.4), value: skipPromptFresh)
         .onChange(of: activeSegment?.id) { _, id in
             skipPromptTask?.cancel()
@@ -120,6 +121,7 @@ extension PlayerView {
         }
         .animation(.easeInOut(duration: 0.25), value: controlsVisible)
         .animation(.easeInOut(duration: 0.2), value: activeSegment?.id)
+        .animation(.easeInOut(duration: 0.15), value: showSources)
 
         if dolbyVisionWarning {
             HStack(spacing: 12) {
