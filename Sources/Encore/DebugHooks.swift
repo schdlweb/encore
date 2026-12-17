@@ -118,8 +118,12 @@ enum DebugHooks {
                 let rows = VStack(spacing: 8) {
                     ForEach(Array(list.prefix(5))) { s in StreamRow(stream: s, failure: app.streamFailure(s)) {} }
                 }
-                .padding(16).frame(width: 720).background(Color(white: 0.11)).environment(\.colorScheme, .dark)
-                let r = ImageRenderer(content: rows); r.scale = 2
+                // ENCORE_RENDER_SCALE=1 draws it as a 1x (non-Retina) screen would.
+                let scale = Double(ProcessInfo.processInfo.environment["ENCORE_RENDER_SCALE"] ?? "") ?? 2
+                let r = ImageRenderer(content: rows
+                    .padding(16).frame(width: 720).background(Color(white: 0.11)).environment(\.colorScheme, .dark)
+                    .environment(\.displayScale, scale))
+                r.scale = scale
                 if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
                    let png = rep.representation(using: .png, properties: [:]) {
                     try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("rows.png"))

@@ -503,7 +503,10 @@ struct StreamRow: View {
     var current = false
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.displayScale) private var displayScale
     static let failureRed = Color(red: 1, green: 0.32, blue: 0.3)
+
+    private var hairline: CGFloat { 1 / max(displayScale, 1) }
 
     var body: some View {
         Button(action: action) {
@@ -539,8 +542,10 @@ struct StreamRow: View {
             .padding(14)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(hovering && stream.isPlayable ? 0.12 : 0.05)))
             .overlay {
-                if current && failure == nil { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.accent.opacity(0.85), lineWidth: 0.5) }
-                if failure != nil { RoundedRectangle(cornerRadius: 12).strokeBorder(Self.failureRed.opacity(0.85), lineWidth: 0.5) }
+                // One pixel on any screen: half a point is half a pixel on a 1x monitor, which
+                // draws faint sides and blotchy corners.
+                if current && failure == nil { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.accent.opacity(0.85), lineWidth: hairline) }
+                if failure != nil { RoundedRectangle(cornerRadius: 12).strokeBorder(Self.failureRed.opacity(0.85), lineWidth: hairline) }
             }
             .contentShape(RoundedRectangle(cornerRadius: 12))
             .opacity(stream.isPlayable ? 1 : 0.45)
