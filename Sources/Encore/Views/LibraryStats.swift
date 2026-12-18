@@ -185,7 +185,9 @@ private struct BreakdownTile: View {
                         Text(formatDuration(bucket.seconds))
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(Theme.textPrimary)
-                            .fixedSize()
+                            // No width of its own: every bar has this label (mostly hidden), and
+                            // its text would widen the column until 30 of them outgrow the card.
+                            .fixedSize().frame(width: 0)
                             .opacity(hovered.map { $0 == bucket.date } ?? (bucket.seconds > 0 && bucket.seconds == busiest) ? 1 : 0)
                         GeometryReader { g in
                             ZStack(alignment: .bottom) {
@@ -199,7 +201,7 @@ private struct BreakdownTile: View {
                         Text(label(bucket.date, index: i))
                             .font(.system(size: 10, weight: isCurrent(bucket.date) ? .semibold : .regular))
                             .foregroundStyle(isCurrent(bucket.date) ? Theme.textPrimary : Theme.textTertiary)
-                            .fixedSize()
+                            .fixedSize().frame(width: 0)
                     }
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
