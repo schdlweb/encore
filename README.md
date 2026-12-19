@@ -32,7 +32,9 @@ reopen, the first three times. (Builds from this folder don't ask.) They
 paste their own manifest URL on the welcome screen; yours stays in your settings.
 
 On first launch, paste your AIOStreams manifest URL (`https://…/manifest.json`; a
-`stremio://` link works too). It can be changed later in Settings.
+`stremio://` link works too). It can be changed later in Settings, where you can also add
+backup addons: they're used, in order, while the main one is down (a home server that's off,
+say), and Encore goes back to the main one when it answers again.
 
 The build calls `swiftc` directly instead of SwiftPM. The SwiftPM bundled with these
 Command Line Tools can't link package manifests, and the macOS 27 SDK's SwiftUI macros

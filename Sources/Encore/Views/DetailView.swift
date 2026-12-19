@@ -471,7 +471,8 @@ struct StreamPicker: View {
             }
         }
         .frame(width: 720, height: 640)
-        .task {
+        // Again if another addon takes over: the links are its own.
+        .task(id: app.addonSwitches) {
             do {
                 streams = try await app.streams(for: target.meta, video: target.video)
                 state = .loaded

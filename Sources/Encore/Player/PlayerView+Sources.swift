@@ -2,8 +2,21 @@ import AppKit
 import SwiftUI
 
 extension PlayerView {
+    /// Streams for this video, from the addon in use.
+    var alternatives: [StreamItem] { freshStreams?.list ?? request.alternatives }
+
+    /// If another addon has taken over since these streams were listed, asks it for its own.
+    func refreshStreams() async {
+        let switches = app.addonSwitches
+        guard switches != (freshStreams?.switches ?? request.addonSwitches),
+              let found = try? await app.preparedStreams(meta: request.meta, video: request.video).value else { return }
+        let list = app.order(found.streams, matcher: found.matcher, meta: request.meta, video: request.video,
+                             preferBingeGroup: stream.bingeGroup)
+        if !list.isEmpty, switches == app.addonSwitches { freshStreams = (list, switches) }
+    }
+
     var nextUntriedStream: StreamItem? {
-        request.alternatives.first { $0.isPlayable && !triedURLs.contains($0.url ?? "") }
+        alternatives.first { $0.isPlayable && !triedURLs.contains($0.url ?? "") }
     }
 
     /// Checks a stream like the start of playback does, then switches to it in place.
@@ -49,6 +62,18 @@ extension PlayerView {
         }
     }
 
+    /// The video wouldn't open. If that's because the addon its link goes through just went
+    /// down, the streams from its backup are tried.
+    func tryBackupAddon() async {
+        guard app.hasBackups, let p = player else { return }
+        await app.checkAddons(maxAge: 1)
+        await refreshStreams()
+        guard !tornDown, checkingStream == nil, p.problem == .couldNotPlay,
+              !alternatives.contains(where: { $0.url == stream.url }) else { return }
+        p.problem = nil
+        moveToAnotherStream(p, at: request.startAt ?? 0)
+    }
+
     /// The stream stopped well before the end of the video. It isn't the end of the
     /// episode: get a fresh link and carry on from the same spot, or failing that, another
     /// source. Nothing is marked watched and the next episode doesn't start.
@@ -69,8 +94,18 @@ extension PlayerView {
     }
 
     /// Sources that check out as dead are skipped, up to `tries` of them.
-    private func moveToAnotherStream(_ p: MPVController, at: Double, tries: Int = 4) {
-        guard tries > 0, let alt = request.alternatives.first(where: {
+    /// When it was the addon that went down, they're its backup's.
+    func moveToAnotherStream(_ p: MPVController, at: Double, tries: Int = 4) {
+        guard app.hasBackups else { return pickAnotherStream(p, at: at, tries: tries) }
+        Task {
+            await app.checkAddons()
+            await refreshStreams()
+            if !tornDown { pickAnotherStream(p, at: at, tries: tries) }
+        }
+    }
+
+    private func pickAnotherStream(_ p: MPVController, at: Double, tries: Int) {
+        guard tries > 0, let alt = alternatives.first(where: {
             $0.isPlayable && !$0.looksLikeExtra && !request.matcher.isMismatch($0) && !triedURLs.contains($0.url ?? "")
         }) else {
             p.problem = .streamStopped(at: at)
@@ -99,6 +134,18 @@ extension PlayerView {
                 try? await Task.sleep(for: .seconds(pause))
                 pause = min(pause * 1.5, 15)
                 guard !tornDown else { break }
+                if app.hasBackups {
+                    // Not the connection but the addon the stream came through, and
+                    // another has taken over.
+                    await app.checkAddons()
+                    await refreshStreams()
+                    guard !tornDown else { break }
+                    if !alternatives.contains(where: { $0.url == s.url }) {
+                        waitingForConnection = false
+                        moveToAnotherStream(p, at: at)
+                        return
+                    }
+                }
                 if case .unreachable = await StreamProbe.check(s) { continue }
                 waitingForConnection = false
                 cutoff = nil // it was the connection, so the stream starts with a clean slate

@@ -61,6 +61,8 @@ final class Settings {
     private let d = UserDefaults.standard
 
     var manifestURL: String { didSet { d.set(manifestURL, forKey: "manifestURL") } }
+    /// Addons used, in this order, while the main one is down.
+    var backupManifestURLs: [String] { didSet { d.set(backupManifestURLs, forKey: "backupManifestURLs") } }
 
     // Playback
     var hardwareDecoding: Bool { didSet { d.set(hardwareDecoding, forKey: "hwdec") } }
@@ -100,6 +102,7 @@ final class Settings {
     init() {
         Migration.runOnce()
         manifestURL = d.string(forKey: "manifestURL") ?? ""
+        backupManifestURLs = d.stringArray(forKey: "backupManifestURLs") ?? []
         hardwareDecoding = d.object(forKey: "hwdec") as? Bool ?? true
         audioChannels = AudioChannels(rawValue: d.string(forKey: "audioChannels") ?? "") ?? .autoSafe
         passthrough = d.bool(forKey: "passthrough")

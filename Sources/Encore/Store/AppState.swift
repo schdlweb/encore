@@ -115,6 +115,8 @@ struct PlaybackRequest: Identifiable {
     var matcher: EpisodeMatcher = .none
     /// Started from the player going on to the next episode (the cover says "Coming up").
     var comingUp = false
+    /// `AppState.addonSwitches` when the alternatives were listed.
+    var addonSwitches = 0
 
     var videoId: String { video?.id ?? meta.id }
     var title: String { meta.name }
@@ -180,7 +182,18 @@ final class AppState {
     @ObservationIgnored var languageCache: [String: String?] = [:]
 
     var client: AddonClient?
+    /// The manifest of the addon in use.
     var manifest: Manifest?
+    /// Which addon is in use: 0 is the main one, then the backups in order.
+    var addonInUse = 0
+    /// How the main addon and each backup are doing (empty without backups).
+    var addonStatuses: [AddonPool.Status] = []
+    /// How many times Encore has gone over to another addon. Stream links belong to the
+    /// addon that gave them, so a list from before the last switch is out of date.
+    var addonSwitches = 0
+    @ObservationIgnored private var lastAddonReport = 0
+    /// Starts the current Play over, while it's working through a stream list.
+    @ObservationIgnored var restartPlay: (() -> Void)?
     var connection: LoadState = .idle
     var rows: [CatalogRowModel] = []
     /// The hero carousel: catalog titles with a few personal picks blended in (see `deriveHeroes`).
@@ -295,7 +308,10 @@ final class AppState {
         // Pick up what the other app played: on launch (after connecting), whenever Encore
         // comes to the front, and every 5 minutes.
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { _ = Task { await self?.pullSync() } }
+            MainActor.assumeIsolated { _ = Task { await self?.checkAddons(); await self?.pullSync() } }
+        }
+        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { _ = Task { await self?.checkAddons() } }
         }
         Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { _ = Task { await self?.pullSync() } }
@@ -315,7 +331,8 @@ final class AppState {
 
     func pullSync() async {
         guard client != nil, ProcessInfo.processInfo.environment["ENCORE_ROUTE"] == nil else { return }
-        await jellyfin.pull { [weak self] type, id in await self?.fullMeta(type: type, id: id) }
+        // The profile lives on the main addon's server.
+        if addonInUse == 0 { await jellyfin.pull { [weak self] type, id in await self?.fullMeta(type: type, id: id) } }
         await simkl.pull(watch: watch) { [weak self] type, id in await self?.fullMeta(type: type, id: id) }
     }
 
@@ -358,14 +375,6 @@ final class AppState {
     @ObservationIgnored private var connectRetry: Task<Void, Never>?
     @ObservationIgnored private var connectRetryDelay: Double = 5
 
-    private static func isTemporary(_ error: Error) -> Bool {
-        switch error {
-        case is URLError: true
-        case AddonError.http(let code, _): code >= 500
-        default: false
-        }
-    }
-
     /// `quietly` is the automatic retry: the screen doesn't change unless it works.
     func connect(quietly: Bool = false) async {
         if !quietly {
@@ -374,10 +383,12 @@ final class AppState {
             connection = .loading
         }
         do {
-            let client = try AddonClient(manifestURL: settings.manifestURL)
+            let client = try AddonClient(manifestURL: settings.manifestURL, backups: settings.backupManifestURLs)
             let manifest = try await client.manifest()
             self.client = client
             self.manifest = manifest
+            addonSwitches += 1
+            await follow(client)
             metaCache = [:]
             metaFetches = [:]
             prepared = [:]
@@ -394,7 +405,7 @@ final class AppState {
         } catch {
             connection = .failed(error.localizedDescription)
             // Opened before the network was up (or waking from sleep): keep trying.
-            if manifest == nil, Self.isTemporary(error) {
+            if manifest == nil, AddonError.isTemporary(error) {
                 let delay = connectRetryDelay
                 connectRetryDelay = min(delay * 2, 60)
                 connectRetry = Task { [weak self] in
@@ -404,6 +415,110 @@ final class AppState {
                 }
             }
         }
+    }
+
+    // MARK: Backup addons
+
+    var hasBackups: Bool { client?.pool != nil }
+
+    /// The manifest URL of the addon in use.
+    var manifestURLInUse: String {
+        ([settings.manifestURL] + settings.backupManifestURLs.filter { (try? AddonClient(manifestURL: $0)) != nil })[safe: addonInUse]
+            ?? settings.manifestURL
+    }
+
+    /// Looks whether the addon in use should change, unless that was just done.
+    func checkAddons(maxAge: Double = 5) async { await client?.pool?.check(maxAge: maxAge) }
+
+    /// The link leads to the server of an addon that's down (one that proxies its streams).
+    func isFromDeadAddon(_ url: URL) -> Bool {
+        guard addonSwitches > 0, let bases = client?.pool?.bases else { return false }
+        return Self.isFromDeadAddon(url, bases: bases, isUp: addonStatuses.map(\.isUp))
+    }
+
+    nonisolated static func isFromDeadAddon(_ url: URL, bases: [URL], isUp: [Bool?]) -> Bool {
+        func same(_ base: URL) -> Bool { base.host() == url.host() && base.port == url.port }
+        // One server can host several configurations; any of them answering means it's up.
+        let there = bases.indices.filter { same(bases[$0]) }.map { isUp[safe: $0] ?? nil }
+        return there.contains(false) && !there.contains(true)
+    }
+
+    /// Keeps up with which of the client's addons is in use.
+    private func follow(_ client: AddonClient) async {
+        lastAddonReport = 0
+        guard let pool = client.pool else { addonInUse = 0; addonStatuses = []; return }
+        let now = await pool.snapshot()
+        (addonInUse, addonStatuses, lastAddonReport) = (now.inUse, now.statuses, now.number)
+        logAddon()
+        await pool.follow { [weak self] report in
+            guard let self, self.client?.pool === pool, report.number > self.lastAddonReport else { return }
+            self.lastAddonReport = report.number
+            self.addonStatuses = report.statuses
+            if report.inUse != self.addonInUse, let m = report.manifest { self.switched(to: report.inUse, m) }
+        }
+    }
+
+    /// Another addon took over. What's on screen stays; rows that failed are asked for
+    /// again, and stream lists too (their links lead to the other one).
+    private func switched(to i: Int, _ new: Manifest) {
+        addonInUse = i
+        manifest = new
+        addonSwitches += 1
+        prepared = [:]
+        logAddon()
+        rebuildRows()
+        for row in rows { row.retry(client) }
+        if heroes.isEmpty { Task { await loadHeroes() } }
+        if playStatus?.phase == .working { restartPlay?() }
+        if i == 0 { Task { await pullSync() } }
+    }
+
+    private func logAddon() {
+        guard Self.isTestRun else { return }
+        print("[addon] using \(addonInUse) (\(manifest?.name ?? "-"))"); fflush(stdout)
+    }
+
+    /// The list of addons was edited: goes by the new one without starting Home over.
+    func addonsChanged() async {
+        guard client != nil, let new = try? AddonClient(manifestURL: settings.manifestURL, backups: settings.backupManifestURLs) else {
+            await connect()
+            return
+        }
+        guard let m = try? await new.manifest() else { client = new; await follow(new); return }
+        client = new
+        await follow(new)
+        switched(to: addonInUse, m)
+    }
+
+    /// Why a backup can't be added, or nil once it has been.
+    func addBackup(_ raw: String) -> String? {
+        let url = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let base = try? AddonClient(manifestURL: url).base else { return "That doesn't look like an addon manifest URL." }
+        let have = ([settings.manifestURL] + settings.backupManifestURLs).compactMap { try? AddonClient(manifestURL: $0).base }
+        guard !have.contains(base) else { return "That addon is already here." }
+        settings.backupManifestURLs.append(url)
+        Task { await addonsChanged() }
+        return nil
+    }
+
+    func removeBackup(_ url: String) {
+        settings.backupManifestURLs.removeAll { $0 == url }
+        Task { await addonsChanged() }
+    }
+
+    /// Swaps a backup with the main addon.
+    func makeMain(_ url: String) {
+        guard let i = settings.backupManifestURLs.firstIndex(of: url) else { return }
+        settings.backupManifestURLs[i] = settings.manifestURL
+        settings.manifestURL = url
+        Task { await addonsChanged() }
+    }
+
+    /// `keys` in front, then the saved ones it doesn't have: catalogs of an addon that
+    /// isn't in use right now keep their place for when it is.
+    nonisolated static func keepingOrder(_ keys: [String], saved: [String]) -> [String] {
+        let have = Set(keys)
+        return keys + saved.filter { !have.contains($0) }
     }
 
     /// Every browsable catalog, in the user's chosen order.
@@ -453,7 +568,7 @@ final class AppState {
     func moveCatalogs(from: IndexSet, to: Int) {
         var keys = orderedCatalogs.map(\.key)
         keys.move(fromOffsets: from, toOffset: to)
-        settings.catalogOrder = keys
+        settings.catalogOrder = Self.keepingOrder(keys, saved: settings.catalogOrder)
         rebuildRows()
     }
 
@@ -461,7 +576,7 @@ final class AppState {
         var keys = orderedCatalogs.map(\.key)
         keys.removeAll { $0 == def.key }
         if toTop { keys.insert(def.key, at: 0) } else { keys.append(def.key) }
-        settings.catalogOrder = keys
+        settings.catalogOrder = Self.keepingOrder(keys, saved: settings.catalogOrder)
         rebuildRows()
     }
 
@@ -723,6 +838,10 @@ struct UpcomingEpisode: Identifiable {
     let video: Video
     var runtime: Int?
     var id: String { video.id }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 
 struct PreparedStreams {

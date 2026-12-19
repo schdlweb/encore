@@ -233,6 +233,7 @@ struct SettingsView: View {
                             .textFieldStyle(.roundedBorder)
                         Button("Connect") {
                             app.settings.manifestURL = draftURL
+                            app.settings.backupManifestURLs.removeAll { $0 == draftURL }
                             Task { await app.connect() }
                         }
                         .disabled(draftURL.isEmpty || app.connection == .loading)
@@ -244,8 +245,16 @@ struct SettingsView: View {
                         if let m = app.manifest {
                             AddonRow(manifest: m)
                         }
+                        if app.addonInUse > 0 {
+                            Label("Your main addon isn't responding, so a backup is in use. Encore goes back to the main one when it answers.",
+                                  systemImage: "arrow.triangle.branch")
+                                .font(.system(size: 13)).foregroundStyle(.orange)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     case .idle: EmptyView()
                     }
+                    Divider().padding(.vertical, 4)
+                    BackupAddons()
                 }
 
                 card("Audio") {
@@ -391,6 +400,7 @@ struct SettingsView: View {
             .padding(.bottom, 60)
         }
         .onAppear { draftURL = app.settings.manifestURL }
+        .onChange(of: app.settings.manifestURL) { _, url in draftURL = url }
     }
 
     private func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -458,7 +468,7 @@ struct AddonRow: View {
     @Environment(AppState.self) private var app
 
     private var configureURL: URL? {
-        let raw = app.settings.manifestURL
+        let raw = app.manifestURLInUse
         guard raw.hasSuffix("manifest.json") else { return nil }
         return URL(string: String(raw.dropLast("manifest.json".count)) + "configure")
     }
@@ -484,11 +494,59 @@ struct AddonRow: View {
         .contextMenu {
             Button("Copy Link") {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(app.settings.manifestURL, forType: .string)
+                NSPasteboard.general.setString(app.manifestURLInUse, forType: .string)
             }
             if let configureURL { Button("Configure") { NSWorkspace.shared.open(configureURL) } }
             Button("Reload") { Task { await app.connect() } }
         }
+    }
+}
+
+/// The addons that stand in for the main one, in the order they're tried. Shown by host:
+/// the rest of the URL can be a secret.
+private struct BackupAddons: View {
+    @Environment(AppState.self) private var app
+    @State private var draft = ""
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Backup addons").font(.system(size: 14, weight: .semibold))
+            Text("Used, in this order, while your main addon is down. Import the same AIOStreams configuration there so your catalogs and Home layout match.")
+                .font(.system(size: 12)).foregroundStyle(Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
+            ForEach(Array(app.settings.backupManifestURLs.enumerated()), id: \.element) { i, url in row(i + 1, url) }
+            HStack {
+                TextField("https://…/manifest.json", text: $draft)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(add)
+                Button("Add Backup", action: add).disabled(draft.isEmpty)
+            }
+            if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(.red) }
+        }
+    }
+
+    private func add() {
+        guard !draft.isEmpty else { return }
+        problem = app.addBackup(draft)
+        if problem == nil { draft = "" }
+    }
+
+    private func row(_ i: Int, _ url: String) -> some View {
+        let status = app.addonStatuses[safe: i]
+        let (word, color): (String, Color) = app.addonInUse == i ? ("In use", .orange)
+            : status?.isUp == true ? ("Ready", .green) : status?.isUp == false ? ("Not responding", .red) : ("Checking…", .gray)
+        return HStack(spacing: 10) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(status?.name ?? "Backup \(i)").font(.system(size: 13, weight: .medium))
+                Text("\(URL(string: url)?.host() ?? "Addon")  ·  \(word)").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+            }
+            Spacer()
+            Button("Make Main") { app.makeMain(url) }
+            Button("Remove") { app.removeBackup(url) }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.05)))
     }
 }
 
