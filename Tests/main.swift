@@ -283,6 +283,22 @@ section("Subtitle fonts") {
     expect(SubtitleFonts.plainOverrides(header: header, missing: [], font: "Encore Sans", fontSize: 38) == "", "nothing missing: no overrides")
 }
 
+section("Applications folder") {
+    let folders = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/Users/me/Applications")]
+    func decide(_ path: String, installed: [(url: URL, version: String)] = []) -> ApplicationsFolder.Decision {
+        ApplicationsFolder.decide(app: URL(fileURLWithPath: path), folders: folders, installed: installed, version: "1.2.0")
+    }
+    let there = URL(fileURLWithPath: "/Applications/Encore.app")
+    expect(decide("/Applications/Encore.app") == .run, "in Applications: runs")
+    expect(decide("/Applications/Video/Encore.app") == .run, "in a folder inside it: runs")
+    expect(decide("/Users/me/Applications/Encore.app") == .run, "in the user's own Applications: runs")
+    expect(decide("/Users/me/Downloads/Encore.app") == .offerMove, "in Downloads: offers to move")
+    expect(decide("/Applications Old/Encore.app") == .offerMove, "a folder that only starts the same doesn't count")
+    expect(decide("/Users/me/Downloads/Encore.app", installed: [(there, "1.1.9")]) == .offerMove, "an older one installed: replaces it")
+    expect(decide("/Users/me/Downloads/Encore.app", installed: [(there, "1.2.0")]) == .openInstalled(there), "already installed: opens that one")
+    expect(decide("/Users/me/Downloads/Encore.app", installed: [(there, "1.3.0")]) == .openInstalled(there), "a newer one installed: never replaced")
+}
+
 section("Updater.isNewer") {
     expect(Updater.isNewer("1.10.0", than: "1.9.2"), "1.10.0 > 1.9.2")
     expect(!Updater.isNewer("1.9.2", than: "1.10.0"), "1.9.2 < 1.10.0")

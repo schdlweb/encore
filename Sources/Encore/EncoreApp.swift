@@ -56,11 +56,17 @@ struct EncoreApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// A shared copy opened outside Applications, with Encore installed there already.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        MainActor.assumeIsolated { ApplicationsFolder.openInstalledInstead() }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Needed when launched as a bare binary rather than from the .app bundle.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         MainActor.assumeIsolated { ScrollActivity.install() }
+        Task { @MainActor in await ApplicationsFolder.offerMove() }
     }
 
     /// Quitting (⌘Q, the Dock, an update) while something plays: the player's view never

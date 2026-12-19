@@ -28,6 +28,9 @@ if [[ -n $MINOS ]]; then
   echo "Bundled libraries need macOS $MINOS or later"
 fi
 
+# Shared copies offer to move to the Applications folder (Sources/Encore/ApplicationsFolder.swift).
+/usr/libexec/PlistBuddy -c "Add :EncoreSuggestsApplicationsFolder bool true" "$STAGE/Encore.app/Contents/Info.plist"
+
 # install_name_tool invalidates signatures: sign each library, then the app.
 xattr -cr "$STAGE/Encore.app"
 for lib in "$STAGE/Encore.app/Contents/Frameworks/"*.dylib; do

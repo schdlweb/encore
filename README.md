@@ -26,7 +26,9 @@ This copies libmpv and its ~50 Homebrew libraries into the app and re-signs it, 
 recipient doesn't need Homebrew. They do need an **Apple Silicon Mac on macOS 27 or later**
 (Homebrew built those libraries for this macOS). The app is signed only ad hoc, so the first
 launch is blocked: they open it once, then go to System Settings → Privacy & Security →
-"Open Anyway" (or run `xattr -dr com.apple.quarantine /Applications/Encore.app`). They
+"Open Anyway" (or run `xattr -dr com.apple.quarantine /Applications/Encore.app`). Opened
+from anywhere but the Applications folder, a shared copy offers to move itself there and
+reopen, the first three times. (Builds from this folder don't ask.) They
 paste their own manifest URL on the welcome screen; yours stays in your settings.
 
 On first launch, paste your AIOStreams manifest URL (`https://…/manifest.json`; a
