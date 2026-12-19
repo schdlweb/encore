@@ -275,6 +275,7 @@ section("Subtitle fonts") {
     let o = SubtitleFonts.plainOverrides(header: header, missing: ["noto sans"], font: "Encore Sans", fontSize: 38).components(separatedBy: ",")
     expect(o.contains("Default.Fontname=Encore Sans") && o.contains("Default.Bold=0"), "dialogue without its font: plain Encore Sans")
     expect(o.contains("Default.Fontsize=19.00"), "sized for the script's own height")
+    expect(o.contains("Default.ScaleX=1") && o.contains("Default.ScaleY=1"), "at normal scale (a multiplier, not a percentage)")
     expect(!o.contains { $0.hasPrefix("Italics.") }, "dialogue that has its font is left alone")
     expect(!o.contains { $0.hasPrefix("Sign_Default.") }, "signs are left alone")
     expect(["Default Above", "Gen_Italics_top", "Internal", "Overlap", "Narrator", "Subtitle"].allSatisfy(SubtitleFonts.isDialogue), "releases' names for dialogue")

@@ -44,8 +44,10 @@ enum SubtitleFonts {
         // mpv's sizes are for a 720-high frame; a style's are for the script's own height.
         let unit = height / 720
         func size(_ v: Double) -> String { String(format: "%.2f", v * unit) }
+        // Scale is a multiplier here, not the percentage a style line has: 100 draws text a
+        // hundred times too big, slowly enough to stall the video.
         let look = [
-            "Fontname=\(font)", "Fontsize=\(size(fontSize))", "Bold=0", "Spacing=0", "ScaleX=100", "ScaleY=100",
+            "Fontname=\(font)", "Fontsize=\(size(fontSize))", "Bold=0", "Spacing=0", "ScaleX=1", "ScaleY=1",
             "PrimaryColour=&H00FFFFFF", "OutlineColour=&HD9000000", "BackColour=&HB2000000",
             "BorderStyle=1", "Outline=\(size(0.8))", "Shadow=\(size(0.8))",
         ]
