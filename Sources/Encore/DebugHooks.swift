@@ -378,6 +378,16 @@ enum DebugHooks {
             }
             try? await Task.sleep(for: .milliseconds(500))
             print("[escape] loading screen \(app.playStatus == nil ? "closed" : "still open")"); fflush(stdout)
+        case "key" where parts.count >= 2:
+            // key:<character> — presses it in the player window.
+            guard let w = NSApp.windows.first(where: { $0.isVisible && $0.title == "Player" }) else { print("[key] no player"); return }
+            w.makeKeyAndOrderFront(nil)
+            if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                        windowNumber: w.windowNumber, context: nil, characters: parts[1],
+                                        charactersIgnoringModifiers: parts[1], isARepeat: false, keyCode: 0) {
+                w.sendEvent(e)
+            }
+            print("[key] \(parts[1])"); fflush(stdout)
         case "sourcemenu":
             // Opens the Source menu's items as a menu in the player window, 2nd and 3rd marked failed.
             NotificationCenter.default.post(name: sourceMenu, object: nil)

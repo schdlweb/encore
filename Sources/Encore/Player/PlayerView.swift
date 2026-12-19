@@ -226,6 +226,13 @@ struct PlayerView: View {
             guard let problem, problem.blamesStream else { return }
             app.noteStreamFailed(stream, reason: problem.title)
         }
+        // The info panel and the Source chooser share the right side: opening one closes the other.
+        .onChange(of: showSources) { _, open in
+            if open, showInfo { withAnimation(.easeOut(duration: 0.15)) { showInfo = false } }
+        }
+        .onChange(of: showInfo) { _, open in
+            if open, showSources { withAnimation(.easeOut(duration: 0.15)) { showSources = false } }
+        }
         .onReceive(NotificationCenter.default.publisher(for: DebugHooks.sourceMenu)) { _ in
             let alts = request.alternatives.filter { $0.isPlayable && $0.url != stream.url }
             if alts.count > 0 { app.noteStreamFailed(alts[0], reason: "HTTP 404") }
