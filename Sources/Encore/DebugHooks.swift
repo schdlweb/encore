@@ -290,6 +290,22 @@ enum DebugHooks {
             print("[hdr] target \(screen.localizedName) frame=\(f)"); fflush(stdout)
             try? await Task.sleep(for: .seconds(2))
             print("[hdr] window now on \(w.screen?.localizedName ?? "?") frame=\(w.frame) hdrOut=\(MPVController.current?.hdrOutput ?? false)"); fflush(stdout)
+        case "subfonts" where parts.count >= 3:
+            // subfonts:<track id>:<seconds> — plays a subtitle track from there and prints its
+            // styles, the fonts it lacks, the overrides in use and the line showing over time.
+            guard let p = MPVController.current else { print("[subfonts] not playing"); return }
+            p.debugCommand(["set", "sid", parts[1]])
+            p.debugCommand(["seek", parts[2], "absolute+exact"])
+            var last = ""
+            for _ in 0..<100 {
+                try? await Task.sleep(for: .milliseconds(100))
+                let now = "missing=\(p.missingFonts.sorted()) text=\(p.debugProperty("sub-text").replacingOccurrences(of: "\n", with: " / "))"
+                if now != last { print("[subfonts] t=\(p.debugProperty("time-pos")) \(now)"); last = now }
+            }
+            for l in p.debugProperty("sub-ass-extradata").split(whereSeparator: \.isNewline)
+                where l.hasPrefix("Style:") || l.hasPrefix("PlayRes") { print("[subfonts] \(l)") }
+            print("[subfonts] codec=\(p.debugProperty("current-tracks/sub/codec")) size=\(p.debugProperty("sub-font-size")) overrides=\(p.debugProperty("sub-ass-style-overrides"))")
+            print("[subfonts] done"); fflush(stdout)
         case "playerwin":
             // Pauses and prints the player window's number (for `screencapture -l`) and saves
             // mpv's own render of the same frame as a reference.

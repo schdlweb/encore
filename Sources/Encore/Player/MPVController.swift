@@ -215,11 +215,12 @@ final class MPVController {
             opt("sub-blur", "0.8")
             opt("sub-margin-y", String(Int(Self.restingSubtitleMargin)))
             // Styled subtitles (most anime) keep the release's own fonts, dialogue included;
-            // sub-font only fills in where they name a font that isn't there.
+            // where they name a font that isn't there, see noteMissingFont.
         }
         opt("sub-ass-override", "scale")
 
-        mpv_request_log_messages(handle, "error")
+        // "info" for the subtitle renderer's word that a font is missing; errors as before.
+        mpv_request_log_messages(handle, "info")
         guard mpv_initialize(handle) >= 0 else {
             problem = .engineFailed
             return
@@ -387,6 +388,7 @@ final class MPVController {
 
     func debugProperty(_ name: String) -> String? { getString(name) }
     func debugCommand(_ args: [String]) { command(args) }
+    func debugProperty(_ name: String) -> String { getString(name) ?? "-" }
 
     /// Whether the video is HDR (PQ or HLG).
     var isHDRVideo: Bool { ["pq", "hlg"].contains(getString("video-params/gamma") ?? "") }
@@ -602,6 +604,27 @@ final class MPVController {
         setAsync("sub-margin-y", String(Int(Self.subtitleMargin(covered: covered, height: height))))
     }
 
+    /// Fonts this file's styled subtitles asked for that it doesn't have.
+    @ObservationIgnored private(set) var missingFonts: Set<String> = []
+    @ObservationIgnored private var fontOverrides = ""
+
+    private func noteMissingFont(_ family: String) {
+        guard subtitleStyle == .clean, missingFonts.insert(family).inserted else { return }
+        styleMissingFonts()
+    }
+
+    /// Draws the current track's dialogue as plain Encore Sans captions where its own font
+    /// is missing; everything else keeps the release's look.
+    private func styleMissingFonts() {
+        guard subtitleStyle == .clean else { return }
+        let overrides = missingFonts.isEmpty ? "" : SubtitleFonts.plainOverrides(
+            header: getString("sub-ass-extradata") ?? "", missing: missingFonts,
+            font: Self.cleanFont, fontSize: getDouble("sub-font-size") ?? 38)
+        guard overrides != fontOverrides else { return }
+        fontOverrides = overrides
+        set("sub-ass-style-overrides", overrides)
+    }
+
     // MARK: libmpv plumbing
 
     private func set(_ name: String, _ value: String) {
@@ -685,6 +708,7 @@ final class MPVController {
         case endFile(reason: mpv_end_file_reason, error: Int32)
         case audioReconfig
         case levelRefused(UInt64)
+        case missingFont(String)
     }
 
     nonisolated private func drainEvents() {
@@ -713,7 +737,12 @@ final class MPVController {
                 change = .levelRefused(e.reply_userdata)
             case MPV_EVENT_LOG_MESSAGE:
                 let m = e.data.assumingMemoryBound(to: mpv_event_log_message.self).pointee
-                lastError = String(cString: m.text).trimmingCharacters(in: .whitespacesAndNewlines)
+                let text = String(cString: m.text).trimmingCharacters(in: .whitespacesAndNewlines)
+                if m.log_level.rawValue <= MPV_LOG_LEVEL_ERROR.rawValue {
+                    lastError = text
+                } else if let family = SubtitleFonts.missingFamily(inLog: text) {
+                    change = .missingFont(family)
+                }
             case MPV_EVENT_SHUTDOWN:
                 return
             default:
@@ -764,10 +793,15 @@ final class MPVController {
         case .levelRefused(let request): levelFallback(request: request)
         case .other("track-list"): refreshTracks()
         case .other("aid"): selectedAudio = getInt("aid")
-        case .other("sid"): selectedSubtitle = getInt("sid")
+        case .other("sid"):
+            selectedSubtitle = getInt("sid")
+            styleMissingFonts()
+        case .missingFont(let family): noteMissingFont(family)
         case .fileLoaded:
             fileLoaded = true
             buffering = false
+            missingFonts = []
+            styleMissingFonts()
             refreshTracks()
         case .endFile(let reason, let error):
             if reason == MPV_END_FILE_REASON_ERROR {

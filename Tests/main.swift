@@ -259,6 +259,29 @@ section("Caption placement") {
     expect(MPVController.subtitleMargin(covered: 110, height: 0) == MPVController.restingSubtitleMargin, "no height yet: at rest")
 }
 
+section("Subtitle fonts") {
+    let log = "fontselect: Using default font family: (Noto Sans, 700, 0) -> EncoreSans-Bold, 0, EncoreSans-Bold"
+    expect(SubtitleFonts.missingFamily(inLog: log) == "Noto Sans", "reads the missing font")
+    expect(SubtitleFonts.missingFamily(inLog: "fontselect: (Trebuchet MS, 400, 0) -> TrebuchetMS, -1, TrebuchetMS") == nil, "a font that was found isn't missing")
+    let header = """
+    [Script Info]\r
+    PlayResY: 360\r
+    [V4+ Styles]\r
+    Format: Name, Fontname, Fontsize, Bold\r
+    Style: Default,Noto Sans,24,-1\r
+    Style: Italics,Trebuchet MS,24,0\r
+    Style: Sign_Default,Noto Sans,30,-1\r
+    """
+    let o = SubtitleFonts.plainOverrides(header: header, missing: ["noto sans"], font: "Encore Sans", fontSize: 38).components(separatedBy: ",")
+    expect(o.contains("Default.Fontname=Encore Sans") && o.contains("Default.Bold=0"), "dialogue without its font: plain Encore Sans")
+    expect(o.contains("Default.Fontsize=19.00"), "sized for the script's own height")
+    expect(!o.contains { $0.hasPrefix("Italics.") }, "dialogue that has its font is left alone")
+    expect(!o.contains { $0.hasPrefix("Sign_Default.") }, "signs are left alone")
+    expect(["Default Above", "Gen_Italics_top", "Internal", "Overlap", "Narrator", "Subtitle"].allSatisfy(SubtitleFonts.isDialogue), "releases' names for dialogue")
+    expect(!["Cart_Main", "Cart_EpTitle", "Credits", "Song_Main", "5-normal"].contains(where: SubtitleFonts.isDialogue), "signs, songs and credits aren't dialogue")
+    expect(SubtitleFonts.plainOverrides(header: header, missing: [], font: "Encore Sans", fontSize: 38) == "", "nothing missing: no overrides")
+}
+
 section("Updater.isNewer") {
     expect(Updater.isNewer("1.10.0", than: "1.9.2"), "1.10.0 > 1.9.2")
     expect(!Updater.isNewer("1.9.2", than: "1.10.0"), "1.9.2 < 1.10.0")
