@@ -38,6 +38,7 @@ enum DebugHooks {
                     var line = String(format: "[player] pos=%.1f dur=%.1f paused=%d loaded=%d buffering=%d ended=%d",
                                       p.position, p.duration, p.paused ? 1 : 0, p.fileLoaded ? 1 : 0, p.buffering ? 1 : 0, p.endedNaturally ? 1 : 0)
                     line += " hdrOut=\(p.hdrOutput) gamma=\(p.debugProperty("video-params/gamma") ?? "-") trc=\(p.debugProperty("target-trc") ?? "-") screenEDR=\(NSApp.windows.first { $0.isVisible && $0.title == "Player" }?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 0)"
+                    line += " mpvPause=\(p.debugProperty("pause") ?? "-")"
                     line += " aid=\(p.selectedAudio.map(String.init) ?? "-") sid=\(p.selectedSubtitle.map(String.init) ?? "-")"
                     if let e = p.problem { line += " error=\(e.title)" }
                     let visible = NSApp.windows.contains { $0.isVisible && $0.occlusionState.contains(.visible) }

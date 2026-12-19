@@ -275,10 +275,9 @@ final class MPVController {
         cutOffAt = nil
         stalledChecks = 0
         lastError = nil
-        if atEndOfData {
-            atEndOfData = false
-            setPaused(false)
-        }
+        // Out of data, mpv pauses itself (keep-open), perhaps only just now.
+        let pausedItself = atEndOfData || getFlag("eof-reached")
+        atEndOfData = false
         problem = nil
         buffering = true
         set("start", startAt.map { String(Int($0)) } ?? "none")
@@ -286,6 +285,9 @@ final class MPVController {
         // Accept header) would otherwise be cut in two.
         setList("http-header-fields", headers.map { "\($0.key): \($0.value)" })
         command(["loadfile", url, "replace"])
+        // Only now: while the old file was still open, mpv could pause itself again, and
+        // wouldn't report it (paused, then paused), leaving the new one on its first frame.
+        if pausedItself { setPaused(false) }
     }
 
     func addSubtitle(url: String, title: String, lang: String) {
