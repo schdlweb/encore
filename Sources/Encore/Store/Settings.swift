@@ -41,8 +41,8 @@ enum SubtitleSize: Double, CaseIterable, Identifiable {
     }
 }
 
-/// How subtitles are drawn: plain ones (SRT, WebVTT) entirely, and the dialogue of
-/// styled ones (ASS); signs, songs and other styles keep the release's own look.
+/// How plain subtitles (SRT, WebVTT) are drawn. Styled ones (ASS, most anime) keep the
+/// release's own fonts.
 enum SubtitleStyle: String, CaseIterable, Identifiable {
     case standard, clean
     var id: String { rawValue }

@@ -214,10 +214,8 @@ final class MPVController {
             opt("sub-shadow-offset", "0.8")
             opt("sub-blur", "0.8")
             opt("sub-margin-y", String(Int(Self.restingSubtitleMargin)))
-            // Styled subtitles: only the dialogue styles (by their usual names) change;
-            // signs, songs and karaoke keep the release's fonts.
-            opt("sub-ass-style-overrides", Self.dialogueStyles
-                .flatMap { ["\($0).Fontname=\(font)", "\($0).Bold=0"] }.joined(separator: ","))
+            // Styled subtitles (most anime) keep the release's own fonts, dialogue included;
+            // sub-font only fills in where they name a font that isn't there.
         }
         opt("sub-ass-override", "scale")
 
@@ -253,8 +251,6 @@ final class MPVController {
     /// The "Encore Sans" subtitle style's font: Encore Sans (scripts/encore-sans), bundled with the
     /// app; Helvetica Neue for a bare build without it.
     static var cleanFont: String { bundledFontsDir == nil ? "Helvetica Neue" : "Encore Sans" }
-    /// What styled subtitles usually call their dialogue style.
-    static let dialogueStyles = ["Default", "Main", "Dialogue", "Dialog"]
 
     /// ~/Library/Caches/Encore/Stream: where the disk buffer lives (emptied when playback stops).
     static let diskCacheDir: URL = {
