@@ -19,7 +19,7 @@ extension PlayerView {
             refreshReadouts(p, tick: tick)
             if p.fileLoaded { runOncePerFile(p) }
             preparePreviews(p)
-            fitWindowOnce(p)
+            if started { fitWindowOnce(p) } // another source can have another shape
             autoSkip(p)
             prepareNextEpisode(p)
             p.checkEndOfData()
@@ -183,13 +183,11 @@ extension PlayerView {
         }
     }
 
-    /// The player window takes the video's shape the first time it's known.
-    /// Fits the window to the video once the picture is up (so the loading artwork never
-    /// reflows while the window changes shape), and again whenever the picture's shape
+    /// Fits the window to the video when the picture comes up, and again whenever the picture's shape
     /// changes: another source or resolution can have a slightly different one, which
     /// would otherwise leave bars down the sides.
-    private func fitWindowOnce(_ p: MPVController) {
-        guard inWindow, started, p.fileLoaded, let size = p.videoDisplaySize(), let w = hostWindow else { return }
+    func fitWindowOnce(_ p: MPVController) {
+        guard inWindow, p.fileLoaded, let size = p.videoDisplaySize(), let w = hostWindow else { return }
         if let shape = videoShape, abs(shape.width / shape.height - size.width / size.height) < 0.005 { return }
         fitWindow(w, to: size)
     }

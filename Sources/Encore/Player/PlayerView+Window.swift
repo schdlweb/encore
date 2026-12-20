@@ -17,8 +17,17 @@ extension PlayerView {
         let center = CGPoint(x: w.frame.midX, y: w.frame.midY)
         var frame = w.frameRect(forContentRect: NSRect(x: 0, y: 0, width: width, height: height))
         frame.origin = CGPoint(x: center.x - frame.width / 2, y: center.y - frame.height / 2)
-        w.setFrame(w.constrainFrameRect(frame, to: w.screen), display: true, animate: true)
+        frame = w.constrainFrameRect(frame, to: w.screen)
+        // Not setFrame(animate:), which holds everything else up (the cover's fade) until it's done.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.revealTime
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            w.animator().setFrame(frame, display: true)
+        }
     }
+
+    /// How long the start cover takes to fade, and the window to take the video's shape.
+    static let revealTime = 0.35
 
     /// After a manual resize: keep the width the user chose, fix the height to the video's shape.
     func snap(_ w: NSWindow, to size: CGSize) {

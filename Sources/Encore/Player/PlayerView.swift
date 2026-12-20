@@ -222,7 +222,7 @@ struct PlayerView: View {
             if loaded, openedAt == nil { openedAt = player?.position ?? 0 }
         }
         .onChange(of: player.map(showingFrames) ?? false) { _, showing in
-            if showing, !started { withAnimation(.easeOut(duration: 0.35)) { started = true } }
+            if showing, !started { DispatchQueue.main.async { reveal() } }
         }
         // A stream that stops or won't play is marked in the stream pickers.
         .onChange(of: player?.problem) { _, problem in
@@ -316,6 +316,14 @@ struct PlayerView: View {
     func showingFrames(_ p: MPVController) -> Bool {
         guard p.fileLoaded, !p.buffering, !p.seeking, let from = openedAt else { return false }
         return p.position > from + 0.15 || p.paused
+    }
+
+    /// Playback has started: the window takes the video's shape as the start cover fades, so
+    /// neither the artwork nor the picture sits in a window shaped for the other.
+    private func reveal() {
+        guard !started, !tornDown else { return }
+        if let p = player { fitWindowOnce(p) }
+        withAnimation(.easeOut(duration: Self.revealTime)) { started = true }
     }
 
     var startEyebrow: String {
