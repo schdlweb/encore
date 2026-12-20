@@ -602,15 +602,20 @@ final class MPVController {
     // MARK: Teardown
 
     func shutdown() {
+        // The GL context first, then mpv's: the drawing thread takes them in that order.
+        let ctx = layer?.glContext
+        if let ctx { CGLLockContext(ctx) }
         renderLock.lock()
-        if let rc = renderContext, let ctx = layer?.glContext {
-            CGLLockContext(ctx)
-            CGLSetCurrentContext(ctx)
-            mpv_render_context_free(rc)
-            CGLUnlockContext(ctx)
+        if let rc = renderContext {
+            mpv_render_context_set_update_callback(rc, nil, nil)
+            if let ctx {
+                CGLSetCurrentContext(ctx)
+                mpv_render_context_free(rc)
+            }
         }
         renderContext = nil
         renderLock.unlock()
+        if let ctx { CGLUnlockContext(ctx) }
         guard let handle = mpv else { return }
         mpv_set_wakeup_callback(handle, nil, nil)
         mpv = nil
@@ -908,6 +913,13 @@ final class MPVController {
         }
         guard let rc else { return }
         renderContext = rc
+        // mpv says when a frame is due, and the layer draws it on its own thread. (Core
+        // Animation drew it on the main thread, where opening and starting a video stalled
+        // the rest of the app.) Unretained: shutdown removes this before the controller goes.
+        mpv_render_context_set_update_callback(rc, { ctx in
+            guard let ctx else { return }
+            Unmanaged<MPVController>.fromOpaque(ctx).takeUnretainedValue().layer?.frameDue()
+        }, Unmanaged.passUnretained(self).toOpaque())
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.renderReady = true
@@ -917,7 +929,7 @@ final class MPVController {
         }
     }
 
-    /// Polled by the layer once per display refresh: does mpv have a frame due?
+    /// Does mpv have a frame due? (Asked before each draw.)
     nonisolated func wantsFrame() -> Bool {
         renderLock.lock()
         defer { renderLock.unlock() }
@@ -932,9 +944,8 @@ final class MPVController {
         // Tell mpv the target is half-float so it doesn't dither down to 8 bits.
         var fboParam = mpv_opengl_fbo(fbo: Int32(fbo), w: Int32(width), h: Int32(height), internal_format: 0x881A /* GL_RGBA16F */)
         var flip: Int32 = 1
-        // Core Animation runs this on the main thread. By default mpv holds the call until
-        // the frame's display time, which kept the whole app blocked ~80% of the time
-        // during playback; Core Animation already draws in step with the display.
+        // By default mpv holds the call until the frame's display time. Frames are asked
+        // for when they're due, so there's nothing to wait for.
         var block: Int32 = 0
         withUnsafeMutablePointer(to: &fboParam) { f in
             withUnsafeMutablePointer(to: &flip) { fl in
@@ -1008,22 +1019,53 @@ struct FileFacts {
 }
 
 /// Core Animation layer that mpv draws each frame into.
-final class MPVGLLayer: CAOpenGLLayer {
+/// Drawn on its own queue (see `frameDue`); what it shares with the main thread is locked.
+final class MPVGLLayer: CAOpenGLLayer, @unchecked Sendable {
     static let sdrColorSpace = CGColorSpace(name: CGColorSpace.sRGB)
     weak var controller: MPVController?
     private(set) var glContext: CGLContextObj?
     /// Set on resize so the current frame is redrawn at the new size.
-    private var forceDraw = true
+    private nonisolated(unsafe) var forceDraw = true
+    private let forceLock = NSLock()
+    /// Where frames are drawn: off the main thread, so a busy app doesn't hold up the
+    /// picture and drawing doesn't hold up the app.
+    private let drawQueue = DispatchQueue(label: "encore.mpv.draw", qos: .userInteractive)
 
+    /// A new size: the current frame is drawn again at it, on the drawing thread. (Core
+    /// Animation would draw it on the main thread, every step of the window's resize.)
     override var bounds: CGRect {
-        didSet { forceDraw = true }
+        didSet {
+            guard bounds.size != oldValue.size else { return }
+            setForceDraw(true)
+            frameDue()
+        }
+    }
+
+    @discardableResult
+    private func setForceDraw(_ on: Bool) -> Bool {
+        forceLock.lock()
+        defer { forceLock.unlock() }
+        let was = forceDraw
+        forceDraw = on
+        return was
+    }
+
+    /// mpv has a frame ready (called from mpv's own thread).
+    nonisolated func frameDue() {
+        drawQueue.async { [weak self] in
+            guard let self else { return }
+            CATransaction.begin()
+            self.display()
+            CATransaction.commit()
+            // Nothing on this thread ends a run loop turn to send it.
+            CATransaction.flush()
+        }
     }
 
     override init() {
         super.init()
-        // Core Animation calls canDraw on every display refresh; mpv decides.
-        isAsynchronous = true
-        needsDisplayOnBoundsChange = true
+        // Drawn when mpv says, and on resize (`frameDue`); not polled on every refresh.
+        isAsynchronous = false
         // The buffer is half-float; without a color space macOS reads float values as
         // linear light, which crushed SDR video's mid-tones (harsh contrast). mpv's normal
         // output is gamma-encoded sRGB/BT.709.
@@ -1067,8 +1109,7 @@ final class MPVGLLayer: CAOpenGLLayer {
     override func canDraw(inCGLContext ctx: CGLContextObj, pixelFormat pf: CGLPixelFormatObj,
                           forLayerTime t: CFTimeInterval, displayTime ts: UnsafePointer<CVTimeStamp>?) -> Bool {
         let due = controller?.wantsFrame() ?? false
-        if forceDraw { forceDraw = false; return true }
-        return due
+        return setForceDraw(false) || due
     }
 
     override func draw(inCGLContext ctx: CGLContextObj, pixelFormat pf: CGLPixelFormatObj,
@@ -1099,7 +1140,8 @@ final class MPVVideoView: NSView {
         // Layer-hosting: assign the layer before turning layers on, so AppKit leaves it alone.
         layer = glLayer
         wantsLayer = true
-        layerContentsRedrawPolicy = .duringViewResize
+        // The layer redraws itself on resize, off the main thread.
+        layerContentsRedrawPolicy = .never
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -1108,7 +1150,7 @@ final class MPVVideoView: NSView {
         super.viewDidMoveToWindow()
         glLayer.contentsScale = window?.backingScaleFactor ?? 2
         // Draw once right away: that is what makes Core Animation create the GL context.
-        glLayer.setNeedsDisplay()
+        if window != nil { glLayer.frameDue() }
     }
 
     override func viewDidChangeBackingProperties() {
