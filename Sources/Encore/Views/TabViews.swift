@@ -235,7 +235,8 @@ struct SettingsView: View {
                             app.settings.manifestURL = draftURL
                             Task { await app.connect() }
                         }
-                        .disabled(draftURL.isEmpty || app.connection == .loading)
+                        // A different link can take over from one that isn't answering.
+                        .disabled(draftURL.isEmpty || (app.connection == .loading && draftURL == app.settings.manifestURL))
                     }
                     switch app.connection {
                     case .loading: ProgressView().controlSize(.small)

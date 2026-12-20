@@ -40,6 +40,57 @@ struct PlayerWindowContent: View {
     }
 }
 
+/// Where the player window is while something starts. "Finding streams" shows in the main
+/// window, and the player's own "Starting" screen carries on from it, so the player window
+/// opens exactly over the main one: nothing moves or changes shape until the video starts,
+/// when the window goes to its usual place in the video's shape.
+@MainActor
+enum PlayerWindowPlacement {
+    /// Its frame before it covered the main window.
+    private static var usual: NSRect?
+    private static var covering: NSRect?
+
+    /// Before it's opened again: macOS keeps a closed window and shows it where it was. (A
+    /// new one is placed when it's made; one already showing, for the next episode, stays.)
+    static func prepare() {
+        guard let w = NSApp.windows.first(where: { $0.title == "Player" }), !w.isVisible, !w.isMiniaturized else { return }
+        coverMainWindow(w)
+    }
+
+    static func coverMainWindow(_ w: NSWindow) {
+        guard !w.styleMask.contains(.fullScreen), let main = mainWindow(besides: w) else { return }
+        if !isCovering(w) { usual = w.frame }
+        w.setFrame(main.frame, display: true)
+        covering = w.frame
+    }
+
+    /// Still where it was put (not moved or resized by hand since).
+    private static func isCovering(_ w: NSWindow) -> Bool {
+        guard usual != nil, let c = covering else { return false }
+        return abs(c.minX - w.frame.minX) < 2 && abs(c.minY - w.frame.minY) < 2
+            && abs(c.width - w.frame.width) < 2 && abs(c.height - w.frame.height) < 2
+    }
+
+    /// The frame to size the video from: the usual one if it's covering the main window.
+    static func uncover(_ w: NSWindow) -> NSRect {
+        defer { usual = nil; covering = nil }
+        return isCovering(w) ? usual! : w.frame
+    }
+
+    /// Closed before the video started: the usual frame is the one to remember.
+    static func restore(_ w: NSWindow) {
+        guard isCovering(w) else { return }
+        w.setFrame(uncover(w), display: false)
+    }
+
+    private static func mainWindow(besides w: NSWindow) -> NSWindow? {
+        NSApp.windows.first {
+            $0 !== w && $0.isVisible && !$0.isMiniaturized && $0.canBecomeMain
+                && !$0.styleMask.contains(.fullScreen) && $0.title == "Encore"
+        }
+    }
+}
+
 /// Sets up the player window for real full screen and keeps it that way. AppKit rebuilds
 /// the title-bar buttons and SwiftUI resets the window's full-screen behavior when the
 /// window leaves full screen, so this re-applies everything after each change instead of
@@ -78,6 +129,9 @@ struct PlayerWindowConfigurator: NSViewRepresentable {
             configure(w)
             guard window !== w else { return }
             window = w
+            // It appears at once, where the main window's loading screen was.
+            w.animationBehavior = .none
+            PlayerWindowPlacement.coverMainWindow(w)
             observers.forEach(NotificationCenter.default.removeObserver)
             let names: [Notification.Name] = [
                 NSWindow.didExitFullScreenNotification, NSWindow.didEnterFullScreenNotification,

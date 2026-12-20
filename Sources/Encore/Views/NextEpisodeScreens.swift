@@ -320,6 +320,8 @@ struct PlayerStartCover: View {
                 SwingLine(width: 220 * k, light: 80 * k)
                 Text("Starting playback…")
                     .font(.system(size: 14 * k, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+                // As tall as the loading screen's row, so nothing moves when this takes over.
+                Button("Cancel") {}.buttonStyle(PillButtonStyle()).hidden()
             }
         }
         .allowsHitTesting(false)
@@ -342,6 +344,9 @@ struct ComingUpScreen: View {
             let listWidth = min(560, max(360, geo.size.width * 0.42))
             LoadingBackdrop(meta: status.meta, video: status.video,
                             eyebrow: showsStreams ? "COULDN'T START" : eyebrow,
+                            // As high as on the player's start cover, which comes next.
+                            bottomInset: showsStreams ? 0 : PlayerView.controlsCover
+                                * ScreenScale.factor(width: geo.size.width, height: geo.size.height),
                             trailingInset: showsStreams ? listWidth : 0,
                             eyebrowColor: showsStreams ? Self.failureOrange : Theme.accent) { k in footer(k) }
                 // "✕ Close" under the window buttons, as in the player.

@@ -182,6 +182,10 @@ final class AppState {
     var client: AddonClient?
     var manifest: Manifest?
     var connection: LoadState = .idle
+    /// Went on to Settings while the addon was taking long to answer (it's still being tried).
+    var skippedConnecting = false
+    /// Which call to `connect` is the latest: an earlier one still waiting gives way to it.
+    @ObservationIgnored private var connectAttempt = 0
     var rows: [CatalogRowModel] = []
     /// The hero carousel: catalog titles with a few personal picks blended in (see `deriveHeroes`).
     var heroes: [Meta] = []
@@ -368,6 +372,8 @@ final class AppState {
 
     /// `quietly` is the automatic retry: the screen doesn't change unless it works.
     func connect(quietly: Bool = false) async {
+        connectAttempt += 1
+        let attempt = connectAttempt
         if !quietly {
             connectRetry?.cancel()
             connectRetryDelay = 5
@@ -376,6 +382,7 @@ final class AppState {
         do {
             let client = try AddonClient(manifestURL: settings.manifestURL)
             let manifest = try await client.manifest()
+            guard attempt == connectAttempt else { return }
             self.client = client
             self.manifest = manifest
             metaCache = [:]
@@ -392,6 +399,7 @@ final class AppState {
             await pullSync()
             if let latest = watch.continueWatching.first { prewarm(latest) }
         } catch {
+            guard attempt == connectAttempt else { return }
             connection = .failed(error.localizedDescription)
             // Opened before the network was up (or waking from sleep): keep trying.
             if manifest == nil, Self.isTemporary(error) {
@@ -404,6 +412,11 @@ final class AppState {
                 }
             }
         }
+    }
+
+    func skipConnecting() {
+        skippedConnecting = true
+        tab = .settings
     }
 
     /// Every browsable catalog, in the user's chosen order.

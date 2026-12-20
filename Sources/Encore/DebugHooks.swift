@@ -57,7 +57,7 @@ enum DebugHooks {
         }
         if let route = env["ENCORE_ROUTE"] {
             Task {
-                while app.connection != .loaded { try? await Task.sleep(for: .milliseconds(200)) }
+                while app.connection != .loaded, !route.hasPrefix("offline") { try? await Task.sleep(for: .milliseconds(200)) }
                 try? await Task.sleep(for: .seconds(2))
                 for (i, step) in route.split(separator: "|").enumerated() {
                     if i > 0 { try? await Task.sleep(for: .seconds(3)) }
@@ -72,6 +72,8 @@ enum DebugHooks {
         switch parts.first {
         case "tab":
             if let t = Tab.allCases.first(where: { $0.rawValue.lowercased() == parts[1] }) { app.tab = t }
+        case "skipconnecting": app.skipConnecting()
+        case "stopplaying": app.playback = nil
         case "calendar":
             // Once connected (the connecting screen replaces the page stack).
             // Without the page transition: a background window's snapshot can catch it mid-way.

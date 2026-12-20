@@ -4,12 +4,18 @@ struct RootView: View {
     @Environment(AppState.self) private var app
     @Environment(\.openWindow) private var openWindow
 
+    /// Went past the connecting screen: Settings and the library work without the addon;
+    /// Home and Search still need it.
+    private var browsingWithoutAddon: Bool {
+        app.skippedConnecting && (app.tab == .settings || app.tab == .library)
+    }
+
     var body: some View {
         @Bindable var app = app
         ZStack {
             AmbientBackground(image: app.ambientImage)
 
-            if app.manifest == nil && app.connection != .loaded {
+            if app.manifest == nil && app.connection != .loaded && !browsingWithoutAddon {
                 if app.settings.manifestURL.isEmpty || app.connection != .loading {
                     OnboardingView()
                 } else {
@@ -96,7 +102,10 @@ struct RootView: View {
         }
         .sheet(item: $app.picker) { StreamPicker(target: $0) }
         .onChange(of: app.playback?.id) { _, id in
-            if id != nil, app.settings.playerInWindow { openWindow(id: "player") }
+            if id != nil, app.settings.playerInWindow {
+                PlayerWindowPlacement.prepare()
+                openWindow(id: "player")
+            }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: app.playStatus)
         .animation(.easeInOut(duration: 0.25), value: app.trailer)
@@ -306,7 +315,11 @@ private struct UpdateProgress: View {
 /// and which server it's talking to. Quiet on purpose.
 struct ConnectingView: View {
     let manifestURL: String
+    @Environment(AppState.self) private var app
     @State private var appeared = false
+    /// It's taking long: something may be wrong with the link, so Settings is offered.
+    @State private var slow = false
+    static let patience: Double = 15
 
     private var host: String? { URL(string: manifestURL)?.host() }
     private let trackWidth: CGFloat = 132
@@ -335,6 +348,25 @@ struct ConnectingView: View {
                         .lineLimit(1)
                 }
             }
+        }
+        // Below, without moving the rest.
+        .overlay(alignment: .top) {
+            if slow {
+                VStack(spacing: 12) {
+                    Text("This is taking longer than usual.")
+                        .font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                    Button("Open Settings") { app.skipConnecting() }
+                        .buttonStyle(PillButtonStyle())
+                }
+                .fixedSize()
+                .offset(y: 96)
+                .transition(.opacity)
+            }
+        }
+        .task {
+            if app.skippedConnecting { slow = true; return } // offered once already
+            try? await Task.sleep(for: .seconds(Self.patience))
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.4)) { slow = true } }
         }
         .opacity(appeared ? 1 : 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

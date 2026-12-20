@@ -7,17 +7,20 @@ extension PlayerView {
         guard size.width > 0, size.height > 0 else { return }
         videoShape = size
         guard !w.styleMask.contains(.fullScreen) else { return }
+        let base = PlayerWindowPlacement.uncover(w)
         let screen = (w.screen ?? NSScreen.main)?.visibleFrame ?? .init(x: 0, y: 0, width: 1440, height: 900)
-        var width = min(max(w.frame.width, 960), screen.width * 0.9)
+        var width = min(max(base.width, 960), screen.width * 0.9)
         var height = width * size.height / size.width
         if height > screen.height * 0.9 {
             height = screen.height * 0.9
             width = height * size.width / size.height
         }
-        let center = CGPoint(x: w.frame.midX, y: w.frame.midY)
+        let center = CGPoint(x: base.midX, y: base.midY)
         var frame = w.frameRect(forContentRect: NSRect(x: 0, y: 0, width: width, height: height))
         frame.origin = CGPoint(x: center.x - frame.width / 2, y: center.y - frame.height / 2)
         frame = w.constrainFrameRect(frame, to: w.screen)
+        // Behind other windows, macOS holds animations until it's seen again.
+        guard w.occlusionState.contains(.visible) else { return w.setFrame(frame, display: true) }
         // Not setFrame(animate:), which holds everything else up (the cover's fade) until it's done.
         NSAnimationContext.runAnimationGroup { context in
             context.duration = Self.revealTime

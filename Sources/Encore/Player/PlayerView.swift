@@ -384,6 +384,7 @@ struct PlayerView: View {
         thumbs?.shutdown()
         player?.shutdown()
         NSCursor.setHiddenUntilMouseMoves(false)
+        if !started, inWindow, app.playback == nil, let w = hostWindow { PlayerWindowPlacement.restore(w) }
     }
 
     func close() {
