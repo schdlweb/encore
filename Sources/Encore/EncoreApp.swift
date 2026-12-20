@@ -67,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         MainActor.assumeIsolated { ScrollActivity.install() }
         Task { @MainActor in await ApplicationsFolder.offerMove() }
+        MPVController.warmUp()
     }
 
     /// Quitting (⌘Q, the Dock, an update) while something plays: the player's view never

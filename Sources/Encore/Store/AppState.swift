@@ -174,6 +174,8 @@ final class AppState {
     @ObservationIgnored var prepared: [String: (task: Task<PreparedStreams, Error>, at: Date)] = [:]
     /// Streams already checked, by addon URL → the resolved file URL mpv can open directly.
     @ObservationIgnored var probed: [String: (url: URL, at: Date)] = [:]
+    /// Checks under way, by link: Play joins one that was started ahead of time.
+    @ObservationIgnored var probing: [String: Task<StreamProbe.Result, Never>] = [:]
     /// Streams that didn't work lately, by link: why, and when. The stream pickers mark
     /// them so a dead one isn't picked again by mistake (see `noteStreamFailed`).
     var streamFailures: [String: (reason: String, at: Date)] = [:]

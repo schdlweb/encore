@@ -190,7 +190,7 @@ extension PlayerView {
     }
 
     /// At the end of the file: on to the next episode, or close.
-    private func finishIfEnded(_ p: MPVController) {
+    func finishIfEnded(_ p: MPVController) {
         guard p.endedNaturally, !advancing, !once.endOfFile else { return }
         once.endOfFile = true
         saveProgress()

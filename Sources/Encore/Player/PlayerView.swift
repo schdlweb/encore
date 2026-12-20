@@ -178,6 +178,9 @@ struct PlayerView: View {
             Color.black
             if let player {
                 VideoSurface(controller: player)
+                    .onChange(of: player.endedNaturally) { _, ended in
+                        if ended, !tornDown { finishIfEnded(player) }
+                    }
                 // Click to pause, double-click for full screen: on the picture only. On the
                 // whole player, every playbar click first waited out the double-click delay.
                 // Dims the picture while you look through the timeline, like Infuse.

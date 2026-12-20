@@ -123,6 +123,13 @@ final class MPVController {
     /// exists, so loads wait for the layer to create it.
     @ObservationIgnored private var renderReady = false
     @ObservationIgnored private var pendingLoad: (() -> Void)?
+    /// What's known about the open file. Read on the event queue: while mpv is busy opening
+    /// a file or starting the picture, each question waits for it, which froze the whole app
+    /// as playback started.
+    @ObservationIgnored private var facts = FileFacts()
+    /// Counts loads, so an answer about the last file isn't taken for this one.
+    @ObservationIgnored private var loadCount = 0
+    @ObservationIgnored private var checkingEnd = false
 
     /// The live player, for the test hooks.
     @ObservationIgnored static weak var current: MPVController?
@@ -231,7 +238,7 @@ final class MPVController {
             ("pause", MPV_FORMAT_FLAG), ("paused-for-cache", MPV_FORMAT_FLAG),
             ("seeking", MPV_FORMAT_FLAG), ("demuxer-cache-duration", MPV_FORMAT_DOUBLE),
             ("speed", MPV_FORMAT_DOUBLE),
-            ("track-list", MPV_FORMAT_NONE),
+            ("track-list", MPV_FORMAT_NONE), ("video-params", MPV_FORMAT_NONE),
             ("aid", MPV_FORMAT_NONE), ("sid", MPV_FORMAT_NONE),
         ]
         for (name, format) in observed { mpv_observe_property(handle, 0, name, format) }
@@ -261,6 +268,26 @@ final class MPVController {
         return dir
     }()
 
+    /// The first player after launch also loads the graphics driver and mpv's own libraries,
+    /// on the main thread. Done here once ahead of time, so opening it doesn't stall.
+    nonisolated static func warmUp() {
+        Thread.detachNewThread {
+            if let format = MPVGLLayer.makePixelFormat() {
+                var context: CGLContextObj?
+                CGLCreateContext(format, nil, &context)
+                if let context { CGLDestroyContext(context) }
+                CGLDestroyPixelFormat(format)
+            }
+            guard let handle = mpv_create() else { return }
+            mpv_set_option_string(handle, "vo", "libmpv")
+            mpv_set_option_string(handle, "idle", "yes")
+            mpv_set_option_string(handle, "load-scripts", "no")
+            mpv_set_option_string(handle, "osc", "no")
+            mpv_initialize(handle)
+            mpv_terminate_destroy(handle)
+        }
+    }
+
     // MARK: Commands
 
     func load(url: String, headers: [String: String], startAt: Double?, audioLanguages: String? = nil) {
@@ -270,6 +297,7 @@ final class MPVController {
             return
         }
         if let audioLanguages { set("alang", audioLanguages) }
+        loadCount += 1
         fileLoaded = false
         endedNaturally = false
         cutOffAt = nil
@@ -393,7 +421,7 @@ final class MPVController {
     func debugProperty(_ name: String) -> String { getString(name) ?? "-" }
 
     /// Whether the video is HDR (PQ or HLG).
-    var isHDRVideo: Bool { ["pq", "hlg"].contains(getString("video-params/gamma") ?? "") }
+    var isHDRVideo: Bool { ["pq", "hlg"].contains(facts.gamma ?? "") }
 
     private(set) var hdrOutput = false
 
@@ -448,7 +476,7 @@ final class MPVController {
     /// Short labels for what's actually playing, e.g. ["4K", "Dolby Vision", "5.1"].
     func qualityTags() -> [String] {
         var tags: [String] = []
-        if let w = getInt("video-params/w"), let h = getInt("video-params/h"), w > 0 {
+        if let w = facts.width, let h = facts.height, w > 0 {
             // By width too, so scope films (3840×1600) still count as 4K.
             switch (w, h) {
             case _ where w >= 3200 || h >= 1800: tags.append("4K")
@@ -460,7 +488,7 @@ final class MPVController {
         if dolbyVisionProfile() != nil {
             tags.append("Dolby Vision")
         } else {
-            switch getString("video-params/gamma") {
+            switch facts.gamma {
             case "pq": tags.append("HDR10")
             case "hlg": tags.append("HLG")
             default: break
@@ -478,28 +506,22 @@ final class MPVController {
 
     /// Display size of the video (aspect-corrected), once known.
     func videoDisplaySize() -> CGSize? {
-        guard let w = getInt("video-params/dw"), let h = getInt("video-params/dh"), w > 0, h > 0 else { return nil }
+        guard let w = facts.displayWidth, let h = facts.displayHeight, w > 0, h > 0 else { return nil }
         return CGSize(width: w, height: h)
     }
 
     /// The name of the file actually opened (after a season pack picked one).
     func openedFileName() -> String? {
-        getString("filename/no-ext") ?? getString("media-title")
+        facts.name
     }
 
     /// Dolby Vision profile of the video track, if the container says.
     func dolbyVisionProfile() -> Int? {
-        for i in 0..<(getInt("track-list/count") ?? 0) where getString("track-list/\(i)/type") == "video" {
-            if let p = getInt("track-list/\(i)/dolby-vision-profile") { return p }
-        }
-        return getString("video-params/colormatrix") == "dolbyvision" ? 5 : nil
+        facts.dolbyVision ?? (facts.colorMatrix == "dolbyvision" ? 5 : nil)
     }
 
     func chapters() -> [(title: String, time: Double)] {
-        (0..<(getInt("chapter-list/count") ?? 0)).compactMap { i in
-            guard let t = getDouble("chapter-list/\(i)/time") else { return nil }
-            return (getString("chapter-list/\(i)/title") ?? "", t)
-        }
+        facts.chapters
     }
 
     /// Asked twice a second rather than observed: mpv only reports a property when it
@@ -507,14 +529,26 @@ final class MPVController {
     /// unreported and playback would sit on the last frame for good.
     func checkEndOfData() {
         // Once the error card is up, nothing more happens until the user picks something.
-        guard fileLoaded, problem == nil else { return }
-        let stalled = updateStall()
-        if getFlag("eof-reached") {
+        guard fileLoaded, problem == nil, !checkingEnd else { return }
+        checkingEnd = true
+        let load = loadCount
+        eventQueue.async { [weak self] in
+            guard let self, let mpv = self.mpv else { return }
+            self.enqueue(.endCheck(load: load, ended: Self.int(mpv, "eof-reached", flag: true) == 1,
+                                   at: Self.double(mpv, "time-pos"), speed: Self.int(mpv, "cache-speed") ?? 0))
+        }
+    }
+
+    private func endChecked(load: Int, ended: Bool, at time: Double?, speed: Int) {
+        checkingEnd = false
+        guard load == loadCount, fileLoaded, problem == nil else { return }
+        let stalled = updateStall(speed: speed)
+        if ended {
             guard !atEndOfData else { return }
             atEndOfData = true
             // Never further than playback has actually got: a position that jumps as the
             // data runs out mustn't read as having reached the end.
-            reportStop(at: min(getDouble("time-pos") ?? position, position + 5))
+            reportStop(at: min(time ?? position, position + 5))
         } else {
             atEndOfData = false
             // Resumed onto a dead link, mpv can sit there "playing" forever without ever
@@ -536,8 +570,8 @@ final class MPVController {
     /// True once, when playback has gone 30 s without moving and with nothing arriving.
     /// A pause doesn't count, and neither does a slow connection: data still coming in
     /// means it's filling the buffer, however long that takes.
-    private func updateStall() -> Bool {
-        guard !paused, position == lastCheckedPosition, (getInt("cache-speed") ?? 0) == 0 else {
+    private func updateStall(speed: Int) -> Bool {
+        guard !paused, position == lastCheckedPosition, speed == 0 else {
             lastCheckedPosition = position
             stalledChecks = 0
             return false
@@ -705,7 +739,8 @@ final class MPVController {
     private enum Change {
         case double(String, Double)
         case flag(String, Bool)
-        case other(String)
+        case facts(FileFacts)
+        case endCheck(load: Int, ended: Bool, at: Double?, speed: Int)
         case fileLoaded
         case endFile(reason: mpv_end_file_reason, error: Int32)
         case audioReconfig
@@ -714,10 +749,15 @@ final class MPVController {
     }
 
     nonisolated private func drainEvents() {
+        // Several of these change together as a file opens: read once for all of them.
+        var factsChanged = false
         while let handle = mpv {
             guard let event = mpv_wait_event(handle, 0) else { return }
             let e = event.pointee
-            if e.event_id == MPV_EVENT_NONE { return }
+            if e.event_id == MPV_EVENT_NONE {
+                if factsChanged { enqueue(.facts(FileFacts(handle))) }
+                return
+            }
             var change: Change?
             switch e.event_id {
             case MPV_EVENT_PROPERTY_CHANGE:
@@ -726,9 +766,11 @@ final class MPVController {
                 switch p.format {
                 case MPV_FORMAT_DOUBLE: change = .double(name, p.data.assumingMemoryBound(to: Double.self).pointee)
                 case MPV_FORMAT_FLAG: change = .flag(name, p.data.assumingMemoryBound(to: Int32.self).pointee != 0)
-                default: change = .other(name)
+                default: factsChanged = true // track-list, video-params, aid, sid
                 }
             case MPV_EVENT_FILE_LOADED:
+                enqueue(.facts(FileFacts(handle)))
+                factsChanged = false
                 change = .fileLoaded
             case MPV_EVENT_END_FILE:
                 let f = e.data.assumingMemoryBound(to: mpv_event_end_file.self).pointee
@@ -793,18 +835,21 @@ final class MPVController {
         // A new audio output starts at full volume.
         case .audioReconfig: applyLevel()
         case .levelRefused(let request): levelFallback(request: request)
-        case .other("track-list"): refreshTracks()
-        case .other("aid"): selectedAudio = getInt("aid")
-        case .other("sid"):
-            selectedSubtitle = getInt("sid")
+        case .facts(let f):
+            facts = f
+            audioTracks = f.audio
+            subtitleTracks = f.subtitles
+            selectedAudio = f.selectedAudio
+            selectedSubtitle = f.selectedSubtitle
             styleMissingFonts()
+        case .endCheck(let load, let ended, let time, let speed):
+            endChecked(load: load, ended: ended, at: time, speed: speed)
         case .missingFont(let family): noteMissingFont(family)
         case .fileLoaded:
             fileLoaded = true
             buffering = false
             missingFonts = []
             styleMissingFonts()
-            refreshTracks()
         case .endFile(let reason, let error):
             if reason == MPV_END_FILE_REASON_ERROR {
                 let detail = lastError ?? String(cString: mpv_error_string(error))
@@ -815,23 +860,24 @@ final class MPVController {
         }
     }
 
-    private func refreshTracks() {
-        var audio: [MediaTrack] = [], subs: [MediaTrack] = []
-        for i in 0..<(getInt("track-list/count") ?? 0) {
-            let p = "track-list/\(i)/"
-            guard let type = getString(p + "type"), let id = getInt(p + "id") else { continue }
-            let t = MediaTrack(
-                id: id, type: type, title: getString(p + "title"), lang: getString(p + "lang"),
-                codec: getString(p + "codec"), profile: getString(p + "codec-profile"),
-                channels: getInt(p + "demux-channel-count"), isExternal: getFlag(p + "external"),
-                isDefault: getFlag(p + "default"), isForced: getFlag(p + "forced")
-            )
-            if type == "audio" { audio.append(t) } else if type == "sub" { subs.append(t) }
+    nonisolated static func string(_ mpv: OpaquePointer, _ name: String) -> String? {
+        guard let c = mpv_get_property_string(mpv, name) else { return nil }
+        defer { mpv_free(c) }
+        return String(cString: c)
+    }
+
+    nonisolated static func double(_ mpv: OpaquePointer, _ name: String) -> Double? {
+        var d: Double = 0
+        return mpv_get_property(mpv, name, MPV_FORMAT_DOUBLE, &d) >= 0 ? d : nil
+    }
+
+    nonisolated static func int(_ mpv: OpaquePointer, _ name: String, flag: Bool = false) -> Int? {
+        if flag {
+            var f: Int32 = 0
+            return mpv_get_property(mpv, name, MPV_FORMAT_FLAG, &f) >= 0 ? Int(f) : nil
         }
-        audioTracks = audio
-        subtitleTracks = subs
-        selectedAudio = getInt("aid")
-        selectedSubtitle = getInt("sid")
+        var i: Int64 = 0
+        return mpv_get_property(mpv, name, MPV_FORMAT_INT64, &i) >= 0 ? Int(i) : nil
     }
 
     // MARK: Rendering (called by MPVGLLayer with its GL context current)
@@ -912,6 +958,55 @@ final class MPVController {
     }
 }
 
+/// The open file's tracks, picture and chapters, read from mpv in one go (off the main thread).
+struct FileFacts {
+    var audio: [MediaTrack] = [], subtitles: [MediaTrack] = []
+    var selectedAudio: Int?, selectedSubtitle: Int?
+    /// The Dolby Vision profile the container gives the video track.
+    var dolbyVision: Int?
+    var width: Int?, height: Int?, displayWidth: Int?, displayHeight: Int?
+    var gamma: String?, colorMatrix: String?
+    var name: String?
+    var chapters: [(title: String, time: Double)] = []
+
+    init() {}
+
+    init(_ mpv: OpaquePointer) {
+        func string(_ n: String) -> String? { MPVController.string(mpv, n) }
+        func int(_ n: String) -> Int? { MPVController.int(mpv, n) }
+        func flag(_ n: String) -> Bool { MPVController.int(mpv, n, flag: true) == 1 }
+        for i in 0..<(int("track-list/count") ?? 0) {
+            let p = "track-list/\(i)/"
+            guard let type = string(p + "type") else { continue }
+            if type == "video" {
+                dolbyVision = dolbyVision ?? int(p + "dolby-vision-profile")
+                continue
+            }
+            guard let id = int(p + "id") else { continue }
+            let t = MediaTrack(
+                id: id, type: type, title: string(p + "title"), lang: string(p + "lang"),
+                codec: string(p + "codec"), profile: string(p + "codec-profile"),
+                channels: int(p + "demux-channel-count"), isExternal: flag(p + "external"),
+                isDefault: flag(p + "default"), isForced: flag(p + "forced")
+            )
+            if type == "audio" { audio.append(t) } else if type == "sub" { subtitles.append(t) }
+        }
+        selectedAudio = int("aid")
+        selectedSubtitle = int("sid")
+        width = int("video-params/w")
+        height = int("video-params/h")
+        displayWidth = int("video-params/dw")
+        displayHeight = int("video-params/dh")
+        gamma = string("video-params/gamma")
+        colorMatrix = string("video-params/colormatrix")
+        name = string("filename/no-ext") ?? string("media-title")
+        chapters = (0..<(int("chapter-list/count") ?? 0)).compactMap { i in
+            guard let t = MPVController.double(mpv, "chapter-list/\(i)/time") else { return nil }
+            return (string("chapter-list/\(i)/title") ?? "", t)
+        }
+    }
+}
+
 /// Core Animation layer that mpv draws each frame into.
 final class MPVGLLayer: CAOpenGLLayer {
     static let sdrColorSpace = CGColorSpace(name: CGColorSpace.sRGB)
@@ -943,7 +1038,9 @@ final class MPVGLLayer: CAOpenGLLayer {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    override func copyCGLPixelFormat(forDisplayMask mask: UInt32) -> CGLPixelFormatObj {
+    override func copyCGLPixelFormat(forDisplayMask mask: UInt32) -> CGLPixelFormatObj { Self.makePixelFormat()! }
+
+    nonisolated static func makePixelFormat() -> CGLPixelFormatObj? {
         let attrs: [CGLPixelFormatAttribute] = [
             kCGLPFAOpenGLProfile, CGLPixelFormatAttribute(UInt32(kCGLOGLPVersion_3_2_Core.rawValue)),
             kCGLPFADoubleBuffer, kCGLPFAAccelerated, kCGLPFAAllowOfflineRenderers,
@@ -954,7 +1051,7 @@ final class MPVGLLayer: CAOpenGLLayer {
         var pf: CGLPixelFormatObj?
         var count: GLint = 0
         CGLChoosePixelFormat(attrs, &pf, &count)
-        return pf!
+        return pf
     }
 
     override func copyCGLContext(forPixelFormat pf: CGLPixelFormatObj) -> CGLContextObj {

@@ -44,6 +44,9 @@ extension AppState {
         playStatus = nil
     }
 
+    /// How long Play waits for the best stream alone before the next one may go first.
+    static let streamPatience: Double = 3
+
     func startPlayback(meta: Meta, video: Video?, preferBingeGroup: String?, comingUp: Bool = false) async {
         prewarmTask?.cancel()
         var status = PlayStatus(meta: meta, video: video, message: "Finding streams…", comingUp: comingUp)
@@ -77,12 +80,25 @@ extension AppState {
         var unreachableCount = 0
         launch(0)
         for (i, stream) in candidates.enumerated() {
-            launch(i + 1)
+            if checkedURL(stream) == nil { launch(i + 1) }
             status.message = candidates.count > 1 ? "Checking stream \(i + 1) of \(candidates.count)…" : "Checking stream…"
             status.detail = stream.oneLine
             playStatus = status
-            let result = await checks[i]!.value
-            guard !Task.isCancelled else { return }
+            launch(i)
+            let check = checks[i]!
+            var result = await withinTime(Self.streamPatience, fallback: nil) { await check.value as StreamProbe.Result? }
+            var stream = stream
+            // Taking long to answer (its source may be fetching it, for up to half a minute):
+            // the next one plays if it's ready first.
+            while result == nil, !Task.isCancelled {
+                if i + 1 < candidates.count, let url = checkedURL(candidates[i + 1]) {
+                    stream = candidates[i + 1]
+                    result = .playable(url)
+                } else {
+                    result = await withinTime(0.1, fallback: nil) { await check.value as StreamProbe.Result? }
+                }
+            }
+            guard !Task.isCancelled, let result else { return }
             switch result {
             case .playable(let url):
                 let alang = await languages
@@ -192,12 +208,24 @@ extension AppState {
         return keys
     }
 
+    /// Where a stream leads, if it was checked recently.
+    func checkedURL(_ stream: StreamItem) -> URL? {
+        guard let key = stream.url, let hit = probed[key], Date().timeIntervalSince(hit.at) < 20 * 60 else { return nil }
+        return hit.url
+    }
+
     /// Checks a stream, reusing a recent result. Only successes are remembered: debrid
     /// links stay valid for hours, but a failure (e.g. still downloading) may clear up.
     func check(_ stream: StreamItem) async -> StreamProbe.Result {
         guard let key = stream.url else { return await StreamProbe.check(stream) }
-        if let hit = probed[key], Date().timeIntervalSince(hit.at) < 20 * 60 { return .playable(hit.url) }
-        let result = await StreamProbe.check(stream)
+        if let url = checkedURL(stream) { return .playable(url) }
+        if let underWay = probing[key] { return await underWay.value }
+        // Its own task: leaving the page or pressing Play cancels whoever was waiting, not a
+        // check that's already half done.
+        let task = Task { await StreamProbe.check(stream) }
+        probing[key] = task
+        let result = await task.value
+        probing[key] = nil
         // Every stream that was tried and didn't play is marked, unreachable ones too.
         switch result {
         case .failed(let reason): noteStreamFailed(stream, reason: reason)
@@ -219,7 +247,8 @@ extension AppState {
     /// and it stays quiet while something is playing.
     func prewarm(meta: Meta, video: Video?) {
         if meta.isSeriesLike, video == nil { return }
-        runPrewarm { (meta, video) }
+        // Its page was opened on purpose, and Play is often the next click.
+        runPrewarm(after: 0.2) { (meta, video) }
     }
 
     /// Same, for a Continue Watching entry (looks up the title first; that's cached too).
@@ -230,11 +259,11 @@ extension AppState {
         }
     }
 
-    func runPrewarm(_ target: @escaping () async -> (Meta, Video?)?) {
+    func runPrewarm(after delay: Double = 0.6, _ target: @escaping () async -> (Meta, Video?)?) {
         guard client != nil, playback == nil, playStatus?.phase != .working else { return }
         prewarmTask?.cancel()
         prewarmTask = Task {
-            try? await Task.sleep(for: .milliseconds(600))
+            try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let (meta, video) = await target(), !Task.isCancelled else { return }
             async let languages = audioLanguages(for: meta)
             guard let found = try? await preparedStreams(meta: meta, video: video).value, !Task.isCancelled,
