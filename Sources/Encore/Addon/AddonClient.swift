@@ -6,15 +6,6 @@ enum AddonError: LocalizedError {
     /// An addon behind AIOStreams failed (timed out, rate limited, down).
     case upstream(addon: String, message: String?)
 
-    /// Likely to clear up by itself, so worth trying again.
-    static func isTemporary(_ error: Error) -> Bool {
-        switch error {
-        case is URLError: true
-        case AddonError.http(let code, _): code >= 500
-        default: false
-        }
-    }
-
     var errorDescription: String? {
         switch self {
         case .badURL(let s): "That doesn't look like an addon manifest URL: \(s)"
@@ -37,19 +28,9 @@ extension Meta {
     }
 }
 
-/// Talks the Stremio addon protocol to one addon (in practice, an AIOStreams manifest),
-/// or to whichever of it and its backups is up (see `AddonPool`).
+/// Talks the Stremio addon protocol to one addon (in practice, an AIOStreams manifest).
 struct AddonClient: Sendable {
     let base: URL
-    /// Only when there are backups.
-    private(set) var pool: AddonPool?
-
-    /// Backups that aren't URLs are left out; a main one that isn't is an error.
-    init(manifestURL raw: String, backups: [String]) throws {
-        self = try AddonClient(manifestURL: raw)
-        let others = backups.compactMap { try? AddonClient(manifestURL: $0).base }
-        if !others.isEmpty { pool = AddonPool(bases: [base] + others, fetch: Self.data) }
-    }
 
     /// Accepts `https://…/manifest.json`, `stremio://…/manifest.json`, or the bare base URL.
     init(manifestURL raw: String) throws {
@@ -78,23 +59,16 @@ struct AddonClient: Sendable {
     }
 
     private func get<T: Decodable>(_ path: String, as: T.Type) async throws -> T {
-        if let pool { return try await pool.get(path, as: T.self) }
         guard let url = URL(string: base.absoluteString + path) else { throw AddonError.badURL(path) }
-        return try JSONDecoder().decode(T.self, from: try await Self.data(URLRequest(url: url)))
-    }
-
-    @Sendable private static func data(_ request: URLRequest) async throws -> Data {
-        let (data, resp) = try await session.data(for: request)
+        let (data, resp) = try await Self.session.data(from: url)
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            // Just the last part: what comes before can be the config's secret.
-            throw AddonError.http(http.statusCode, request.url?.lastPathComponent ?? "")
+            throw AddonError.http(http.statusCode, path)
         }
-        return data
+        return try JSONDecoder().decode(T.self, from: data)
     }
 
     func manifest() async throws -> Manifest {
-        if let pool { return try await pool.connect() }
-        return try await get("/manifest.json", as: Manifest.self)
+        try await get("/manifest.json", as: Manifest.self)
     }
 
     func catalog(_ c: CatalogDef, search: String? = nil, genre: String? = nil, skip: Int = 0) async throws -> [Meta] {

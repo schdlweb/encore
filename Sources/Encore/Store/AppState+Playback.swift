@@ -14,16 +14,13 @@ extension AppState {
     /// show in the status panel, which can cancel it.
     func requestPlay(meta: Meta, video: Video?, preferBingeGroup: String? = nil, comingUp: Bool = false) {
         playTask?.cancel()
-        restartPlay = nil
         playTask = Task { await startPlayback(meta: meta, video: video, preferBingeGroup: preferBingeGroup, comingUp: comingUp) }
     }
 
     /// Plays one stream the user picked, after checking it.
     func requestPlay(meta: Meta, video: Video?, stream: StreamItem, alternatives: [StreamItem]) {
         playTask?.cancel()
-        restartPlay = nil
         playTask = Task {
-            let switches = addonSwitches
             playStatus = PlayStatus(meta: meta, video: video, message: "Checking stream…", detail: stream.oneLine)
             async let languages = boundedAudioLanguages(for: meta)
             switch await check(stream) {
@@ -35,14 +32,8 @@ extension AppState {
             case .failed(let reason), .unreachable(let reason):
                 guard !Task.isCancelled, !StreamProbe.isCancelled(reason) else { return }
                 // The list stays on the loading screen, so another can be picked right there.
-                // If it was the addon that went down, that's the list from its backup.
-                var list = alternatives
-                await checkAddons()
-                if addonSwitches != switches, let fresh = try? await preparedStreams(meta: meta, video: video).value.streams,
-                   !fresh.isEmpty { list = fresh }
-                guard !Task.isCancelled else { return }
                 playStatus = PlayStatus(meta: meta, video: video, phase: .failed,
-                                        message: "That stream didn't work", detail: reason, streams: list)
+                                        message: "That stream didn't work", detail: reason, streams: alternatives)
             }
         }
     }
@@ -84,12 +75,6 @@ extension AppState {
         }
         defer { checks.values.forEach { $0.cancel() } }
         var unreachableCount = 0
-        // The list can be from minutes ago, and its links go through the addon that gave
-        // it. If that's down now, this starts over with a backup's list.
-        if hasBackups {
-            restartPlay = { [weak self] in self?.requestPlay(meta: meta, video: video, preferBingeGroup: preferBingeGroup, comingUp: comingUp) }
-            Task { await checkAddons(maxAge: 15) }
-        }
         launch(0)
         for (i, stream) in candidates.enumerated() {
             launch(i + 1)
@@ -113,14 +98,10 @@ extension AppState {
                 status.failures.append("\(stream.oneLine): \(reason)")
             case .unreachable(let reason):
                 unreachableCount += 1
-                await checkAddons()
-                guard !Task.isCancelled else { return }
                 status.failures.append("\(stream.oneLine): \(reason)")
             }
         }
 
-        await checkAddons()
-        guard !Task.isCancelled else { return }
         status.phase = .failed
         status.streams = streams
         if streams.isEmpty {
@@ -288,8 +269,7 @@ extension AppState {
         playback = PlaybackRequest(
             meta: meta, video: video, stream: stream, url: url, alternatives: alternatives,
             startAt: watch.resumePosition(metaId: meta.id, videoId: videoId),
-            audioLanguages: audioLanguages,
-            addonSwitches: addonSwitches
+            audioLanguages: audioLanguages
         )
     }
 

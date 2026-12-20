@@ -70,26 +70,15 @@ extension PlayerView {
     /// for more before resuming (fewer, longer stops), and say what would help.
     private func trackBuffering(_ p: MPVController) {
         defer { wasBuffering = p.buffering }
-        if p.buffering, app.hasBackups { leaveDeadAddon(p) }
         guard p.fileLoaded, p.buffering, !wasBuffering, !p.seeking else { return }
         let now = Date()
         rebuffers = rebuffers.filter { now.timeIntervalSince($0) < 120 } + [now]
         guard rebuffers.count >= 3, !once.slowConnectionHint else { return }
         once.slowConnectionHint = true
         p.setRebufferWait(seconds: 8)
-        if alternatives.filter(\.isPlayable).count > 1 {
+        if request.alternatives.filter(\.isPlayable).count > 1 {
             showToast("Buffering a lot. A smaller source in the gear menu may play better")
         }
-    }
-
-    /// Out of buffer, and the stream comes through an addon that has gone down: waiting
-    /// won't help, so it carries on with one from the addon that took over.
-    private func leaveDeadAddon(_ p: MPVController) {
-        if !wasBuffering { Task { await app.checkAddons() } }
-        guard p.fileLoaded, !once.leftDeadAddon, checkingStream == nil, !waitingForConnection, !advancing,
-              app.isFromDeadAddon(currentURL) else { return }
-        once.leftDeadAddon = true
-        moveToAnotherStream(p, at: p.position)
     }
 
     /// Tells AIOStreams, Simkl and Control Center what's happening: the start, every
@@ -158,7 +147,7 @@ extension PlayerView {
         let wrongEntry = request.matcher.isMismatch(name)
         guard wrongEntry || StreamItem.isExtraName(name) else { return }
         app.noteStreamFailed(stream, reason: wrongEntry ? "It was a different season's file" : "It was an OVA/special, not this episode")
-        guard let alt = alternatives.first(where: {
+        guard let alt = request.alternatives.first(where: {
                   $0.isPlayable && !$0.looksLikeExtra && !request.matcher.isMismatch($0) && !triedURLs.contains($0.url ?? "")
               }) else { return }
         showToast(wrongEntry ? "That file was a different season, trying another stream"

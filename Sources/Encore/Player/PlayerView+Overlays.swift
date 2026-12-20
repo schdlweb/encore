@@ -131,7 +131,7 @@ extension PlayerView {
                     Text("This file has no HDR10/SDR layer, so colors may look green or purple on Mac.")
                         .font(.system(size: 12)).foregroundStyle(.white.opacity(0.7))
                 }
-                if let alt = alternatives.first(where: { $0.isPlayable && !$0.isDolbyVisionOnly && !triedURLs.contains($0.url ?? "") }),
+                if let alt = request.alternatives.first(where: { $0.isPlayable && !$0.isDolbyVisionOnly && !triedURLs.contains($0.url ?? "") }),
                    let p = player {
                     Button("Switch Version") {
                         dolbyVisionWarning = false
@@ -491,7 +491,7 @@ extension PlayerView {
     /// The sources, as in the stream picker: the one playing marked, ones that didn't work
     /// outlined in red with why. Picking one switches to it.
     func sourceChooser(_ p: MPVController) -> some View {
-        let sources = alternatives.filter(\.isPlayable)
+        let sources = request.alternatives.filter(\.isPlayable)
         let rows = VStack(spacing: 8) {
             ForEach(sources.indices, id: \.self) { i in
                 let s = sources[i]
@@ -535,8 +535,8 @@ extension PlayerView {
     }
 
     func gearMenu(_ p: MPVController) -> GearMenu {
-        GearMenu(speed: p.speed, sources: alternatives.filter(\.isPlayable), current: stream,
-                 failed: Set(alternatives.compactMap { app.streamFailure($0) == nil ? nil : $0.id }),
+        GearMenu(speed: p.speed, sources: request.alternatives.filter(\.isPlayable), current: stream,
+                 failed: Set(request.alternatives.compactMap { app.streamFailure($0) == nil ? nil : $0.id }),
                  showInfo: showInfo, setSpeed: { p.setSpeed($0) },
                  switchTo: { switchStream(to: $0, player: p) },
                  toggleInfo: { withAnimation { showInfo.toggle() } },

@@ -10,7 +10,6 @@ struct VideoSurface: NSViewRepresentable {
 /// What the player does once for each file it opens (they wait for the file to load, or
 /// for its tracks to be known). One value, so switching source resets them together.
 struct OncePerFile {
-    var leftDeadAddon = false
     var addonSubtitles = false
     var dubbedAudio = false
     var segments = false
@@ -68,8 +67,6 @@ struct PlayerView: View {
     @Environment(AppState.self) var app
     @State var player: MPVController?
     @State var stream: StreamItem
-    /// The list from the addon in use now, once that's another one than at the start.
-    @State var freshStreams: (list: [StreamItem], switches: Int)?
     @State var controlsVisible = true
     /// The player's height in points, for placing captions above the controls.
     @State var viewHeight: Double = 0
@@ -228,10 +225,7 @@ struct PlayerView: View {
         .onChange(of: player?.problem) { _, problem in
             guard let problem, problem.blamesStream else { return }
             app.noteStreamFailed(stream, reason: problem.title)
-            if problem == .couldNotPlay { Task { await tryBackupAddon() } }
         }
-        // Another addon took over: the streams to choose from are its own now.
-        .onChange(of: app.addonSwitches) { Task { await refreshStreams() } }
         // The info panel and the Source chooser share the right side: opening one closes the other.
         .onChange(of: showSources) { _, open in
             if open, showInfo { withAnimation(.easeOut(duration: 0.15)) { showInfo = false } }
@@ -240,7 +234,7 @@ struct PlayerView: View {
             if open, showSources { withAnimation(.easeOut(duration: 0.15)) { showSources = false } }
         }
         .onReceive(NotificationCenter.default.publisher(for: DebugHooks.sourceMenu)) { _ in
-            let alts = alternatives.filter { $0.isPlayable && $0.url != stream.url }
+            let alts = request.alternatives.filter { $0.isPlayable && $0.url != stream.url }
             if alts.count > 0 { app.noteStreamFailed(alts[0], reason: "HTTP 404") }
             if alts.count > 1 { app.noteStreamFailed(alts[1], reason: "Got a 414 KB file instead of the video") }
             guard let p = player else { return }
@@ -251,7 +245,7 @@ struct PlayerView: View {
             DispatchQueue.main.async { NativeMenu.show(items, in: hostWindow) }
         }
         .onReceive(NotificationCenter.default.publisher(for: DebugHooks.openSources)) { _ in
-            let alts = alternatives.filter { $0.isPlayable && $0.url != stream.url }
+            let alts = request.alternatives.filter { $0.isPlayable && $0.url != stream.url }
             if alts.count > 0 { app.noteStreamFailed(alts[0], reason: "HTTP 404") }
             if alts.count > 1 { app.noteStreamFailed(alts[1], reason: "Got a 414 KB file instead of the video") }
             withAnimation { showSources = true }
@@ -263,7 +257,7 @@ struct PlayerView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: DebugHooks.nextSource)) { _ in
             guard let p = player,
-                  let alt = alternatives.filter(\.isPlayable).first(where: { $0.url != stream.url && !triedURLs.contains($0.url ?? "") })
+                  let alt = request.alternatives.filter(\.isPlayable).first(where: { $0.url != stream.url && !triedURLs.contains($0.url ?? "") })
             else { print("[source] no other source"); fflush(stdout); return }
             print("[source] switching to \(alt.oneLine)"); fflush(stdout)
             switchStream(to: alt, player: p)
