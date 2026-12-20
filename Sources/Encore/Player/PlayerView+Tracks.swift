@@ -6,8 +6,57 @@ extension PlayerView {
 
     /// mpv `alang` for this title: a language picked for it before, then its original.
     var audioLanguages: String? {
-        guard let saved = app.watch.trackChoice(for: request.meta.id)?.audio else { return request.audioLanguages }
-        return (languageCodes(saved) + [request.audioLanguages].compactMap { $0 }).joined(separator: ",")
+        let asked = foundLanguages ?? request.audioLanguages
+        guard let saved = app.watch.trackChoice(for: request.meta.id)?.audio else { return asked }
+        return (languageCodes(saved) + [asked].compactMap { $0 }).joined(separator: ",")
+    }
+
+    /// The title's original language is still being looked up, and nothing was picked for it
+    /// before: the file opens paused under the start cover until `settleLanguage`.
+    var languageUnsettled: Bool {
+        request.languageLookup != nil && app.watch.trackChoice(for: request.meta.id)?.audio == nil
+    }
+
+    /// How long a file that's ready waits for its original language.
+    static let languagePatience: Double = 2
+
+    /// The file is open. Starts it at once if its audio leaves nothing to decide; otherwise
+    /// waits a moment for the original language, then starts on the best guess and
+    /// switches if the answer turns out to be another track.
+    func settleLanguage(_ p: MPVController) {
+        guard holdingForLanguage, let lookup = request.languageLookup else { return }
+        let languages = Set(p.audioTracks.compactMap { $0.lang.flatMap(Self.languageToRemember) })
+        let current = p.audioTracks.first { $0.id == p.selectedAudio }?.lang.flatMap(Self.languageToRemember)
+        let clear = languages.count <= 1 || (request.meta.isAnimeLike && current == "jpn")
+        Task {
+            if !clear, let found = await withinTime(Self.languagePatience, fallback: nil, { await lookup.value }) {
+                use(found, p)
+            }
+            guard !tornDown else { return }
+            holdingForLanguage = false
+            p.setPaused(false)
+            guard foundLanguages == nil, let found = await lookup.value else { return }
+            use(found, p)
+        }
+    }
+
+    /// The original language is known: plays its track, unless one was picked meanwhile.
+    private func use(_ found: String, _ p: MPVController) {
+        guard !tornDown else { return }
+        foundLanguages = found
+        guard !pickedAudio, let id = Self.audioTrack(for: found, in: p.audioTracks, selected: p.selectedAudio),
+              id != p.selectedAudio else { return }
+        p.selectAudio(id)
+    }
+
+    /// The track to play for a list of languages (first wanted first): the one playing if it
+    /// fits, else one that isn't a dub. nil if none of them is in the file.
+    nonisolated static func audioTrack(for languages: String, in tracks: [MediaTrack], selected: Int?) -> Int? {
+        for wanted in languages.split(separator: ",").compactMap({ languageToRemember(String($0).trimmingCharacters(in: .whitespaces)) }) {
+            let fits = tracks.filter { $0.lang.flatMap(languageToRemember) == wanted }
+            if let pick = fits.first(where: { $0.id == selected }) ?? fits.first(where: { !$0.isDub }) ?? fits.first { return pick.id }
+        }
+        return nil
     }
 
     var subtitlePrefs: [String] {
@@ -27,17 +76,24 @@ extension PlayerView {
         t.isForced || (t.title ?? "").range(of: #"(?i)sign|song|forced|commentary"#, options: .regularExpression) != nil
     }
 
-    /// Audio in a language other than the title's original is remembered for this movie or
-    /// show; going back to the original forgets it.
+    /// The audio language picked is remembered for this movie or show, whatever it is: what
+    /// would play by itself isn't always known (the original language can be looked up late,
+    /// or not at all), and it can differ from one episode's file to the next.
     func rememberAudio(_ id: Int, _ p: MPVController) {
-        guard let lang = p.audioTracks.first(where: { $0.id == id })?.lang else { return }
-        let code = normalizeLang(lang)
-        var original = Set((request.audioLanguages ?? "").split(separator: ",").map { normalizeLang(String($0)) })
-        // Original unknown: the file's default track stands in for it.
-        if original.isEmpty, let def = p.audioTracks.first(where: \.isDefault)?.lang ?? p.audioTracks.first?.lang {
-            original = [normalizeLang(def)]
-        }
-        app.watch.setAudioChoice(original.contains(code) ? nil : code, metaId: request.meta.id)
+        pickedAudio = true
+        guard let lang = p.audioTracks.first(where: { $0.id == id })?.lang,
+              let code = Self.languageToRemember(lang) else { return }
+        app.watch.setAudioChoice(code, metaId: request.meta.id)
+    }
+
+    /// One code per language, "en-US" as "eng": another episode's file may name it differently. nil if untagged.
+    nonisolated static func languageToRemember(_ lang: String) -> String? {
+        let base = lang.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
+        guard !base.isEmpty, base != "und" else { return nil }
+        let code = normalizeLang(base)
+        // Files use either of two codes for some languages ("fre" and "fra").
+        return ["fre": "fra", "ger": "deu", "chi": "zho", "cmn": "zho", "dut": "nld", "per": "fas", "rum": "ron",
+                "gre": "ell", "cze": "ces", "ice": "isl", "may": "msa", "slo": "slk", "tgl": "fil"][code] ?? code
     }
 
     /// Subtitles other than the usual (another language, or off when they're normally on)

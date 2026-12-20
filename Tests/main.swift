@@ -457,6 +457,63 @@ section("Connection problems and downloads") {
     expect(!item.isActive, "failed isn't")
 }
 
+section("remembered audio language") {
+    expectEqual(PlayerView.languageToRemember("en-US"), "eng", "a region is dropped")
+    expectEqual(PlayerView.languageToRemember("ja"), "jpn", "two letters")
+    expectEqual(PlayerView.languageToRemember("fre"), PlayerView.languageToRemember("fr"), "either code for French")
+    expectEqual(PlayerView.languageToRemember("und"), nil, "an untagged track isn't remembered")
+}
+
+section("original language") {
+    for (country, code) in [("South Korea", "kor"), ("South Korea, United States", "kor"), ("India", "hin"), ("Indonesia", "ind"),
+                            ("USA", "eng"), ("US", "eng"), ("Denmark", "dan"), ("jpn", "jpn"), ("Germany/France", "ger"), ("Atlantis", nil)] as [(String, String?)] {
+        expectEqual(OriginalLanguage.forCountry(country), code, country)
+    }
+    expectEqual(OriginalLanguage.choose(["Q1860", "Q9176"], guess: "kor"), "Q9176", "the guess decides between several")
+    expectEqual(OriginalLanguage.choose(["Q1860", "Q9176"], guess: "fre"), "Q1860", "else the first")
+    func values(_ json: String) -> [String]? {
+        (try? JSONDecoder().decode(OriginalLanguage.Claims.self, from: Data(json.utf8)))?.values("P364").compactMap(\.id)
+    }
+    expectEqual(values(#"{"claims":[]}"#), [], "no original language listed")
+    expectEqual(values(#"{"claims":{"P364":[{"mainsnak":{"datavalue":{"value":{"id":"Q1860"}}},"rank":"normal"},{"mainsnak":{"datavalue":{"value":{"id":"Q150"}}},"rank":"preferred"},{"mainsnak":{},"rank":"normal"}]}}"#), ["Q150"], "a preferred value wins")
+
+    func audio(_ id: Int, _ lang: String?, _ title: String? = nil) -> MediaTrack {
+        MediaTrack(id: id, type: "audio", title: title, lang: lang, isExternal: false, isDefault: false, isForced: false)
+    }
+    let tracks = [audio(1, "eng"), audio(2, "ko", "Dub"), audio(3, "kor"), audio(4, "fr-FR")]
+    expectEqual(PlayerView.audioTrack(for: "kor,ko", in: tracks, selected: 1), 3, "not the dub")
+    expectEqual(PlayerView.audioTrack(for: "kor,ko", in: tracks, selected: 2), 2, "the one playing, if it fits")
+    expectEqual(PlayerView.audioTrack(for: "jpn,fre", in: tracks, selected: 1), 4, "the next wanted, whatever its region")
+    expectEqual(PlayerView.audioTrack(for: "jpn", in: tracks, selected: 1), nil, "not in the file")
+}
+
+section("saved original languages") {
+    final class Asked: @unchecked Sendable { var times = 0; var answer: String? }
+    let suite = "encore-tests-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let asked = Asked(), meta = Meta(id: "tt0000001", type: "movie", name: "A")
+    let done = DispatchSemaphore(value: 0)
+    var results: [String?] = []
+    @MainActor func store() -> OriginalLanguages {
+        OriginalLanguages(defaults: defaults) { _, _ in asked.times += 1; try? await Task.sleep(for: .milliseconds(20)); return asked.answer }
+    }
+    MainActor.assumeIsolated {
+        Task { @MainActor in
+            let first = store()
+            results.append(await first.find(meta)) // no answer: not kept
+            asked.answer = "kor"
+            async let a = first.find(meta), b = first.find(meta)
+            results += [await a, await b, first.known(meta), store().known(meta)]
+            results.append(await store().find(meta))
+            done.signal()
+        }
+    }
+    let limit = Date(timeIntervalSinceNow: 5)
+    while done.wait(timeout: .now()) == .timedOut, Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    expectEqual(results, [nil, "kor", "kor", "kor", "kor", "kor"], "kept once found, also after a relaunch")
+    expectEqual(asked.times, 2, "a failed lookup is retried, a running one shared, a saved one not asked again")
+}
+
 section("withinTime") {
     func run(_ body: @escaping @Sendable () async -> String) -> String {
         let done = DispatchSemaphore(value: 0)

@@ -84,7 +84,7 @@ extension PlayerView {
     /// Tells AIOStreams, Simkl and Control Center what's happening: the start, every
     /// pause and resume as they happen, and the position now and then in between.
     private func reportPlayback(_ p: MPVController, tick: Int) {
-        guard p.fileLoaded else { return }
+        guard p.fileLoaded, !holdingForLanguage else { return }
         if reportedPaused != p.paused {
             app.jellyfin.playbackProgress(meta: request.meta, video: request.video, position: p.position, paused: p.paused)
             app.simkl.scrobble(p.paused ? "pause" : "start", meta: request.meta, video: request.video, position: p.position, duration: p.duration)
@@ -117,7 +117,7 @@ extension PlayerView {
             once.addonSubtitles = true
             Task { await loadAddonSubtitles(p) }
         }
-        if !once.dubbedAudio, !p.audioTracks.isEmpty {
+        if !holdingForLanguage, !once.dubbedAudio, !p.audioTracks.isEmpty {
             once.dubbedAudio = true
             avoidDubbedDefault(p)
         }

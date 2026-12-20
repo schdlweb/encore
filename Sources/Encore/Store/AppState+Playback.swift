@@ -22,13 +22,12 @@ extension AppState {
         playTask?.cancel()
         playTask = Task {
             playStatus = PlayStatus(meta: meta, video: video, message: "Checking stream…", detail: stream.oneLine)
-            async let languages = boundedAudioLanguages(for: meta)
+            lookUpLanguage(for: meta)
             switch await check(stream) {
             case .playable(let url):
-                let alang = await languages
                 guard !Task.isCancelled else { return }
                 playStatus = nil
-                play(meta: meta, video: video, stream: stream, url: url, alternatives: alternatives, audioLanguages: alang)
+                play(meta: meta, video: video, stream: stream, url: url, alternatives: alternatives)
             case .failed(let reason), .unreachable(let reason):
                 guard !Task.isCancelled, !StreamProbe.isCancelled(reason) else { return }
                 // The list stays on the loading screen, so another can be picked right there.
@@ -51,7 +50,7 @@ extension AppState {
         prewarmTask?.cancel()
         var status = PlayStatus(meta: meta, video: video, message: "Finding streams…", comingUp: comingUp)
         playStatus = status
-        async let languages = boundedAudioLanguages(for: meta)
+        lookUpLanguage(for: meta)
         let found: PreparedStreams
         do {
             found = try await preparedStreams(meta: meta, video: video).value
@@ -101,10 +100,9 @@ extension AppState {
             guard !Task.isCancelled, let result else { return }
             switch result {
             case .playable(let url):
-                let alang = await languages
                 guard !Task.isCancelled else { return }
                 playStatus = nil
-                play(meta: meta, video: video, stream: stream, url: url, alternatives: ordered, audioLanguages: alang)
+                play(meta: meta, video: video, stream: stream, url: url, alternatives: ordered)
                 playback?.matcher = matcher
                 playback?.comingUp = comingUp
                 return
@@ -265,12 +263,11 @@ extension AppState {
         prewarmTask = Task {
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let (meta, video) = await target(), !Task.isCancelled else { return }
-            async let languages = audioLanguages(for: meta)
+            lookUpLanguage(for: meta)
             guard let found = try? await preparedStreams(meta: meta, video: video).value, !Task.isCancelled,
                   let first = order(found.streams, matcher: found.matcher, meta: meta, video: video, preferBingeGroup: nil).first
             else { return }
             _ = await check(first)
-            _ = await languages
         }
     }
 
@@ -282,57 +279,50 @@ extension AppState {
         guard client != nil else { return }
         nextPrepTask?.cancel()
         nextPrepTask = Task {
-            async let languages = audioLanguages(for: meta)
+            lookUpLanguage(for: meta)
             guard let found = try? await preparedStreams(meta: meta, video: video).value, !Task.isCancelled,
                   let first = order(found.streams, matcher: found.matcher, meta: meta, video: video,
                                     preferBingeGroup: preferBingeGroup).first
             else { return }
             _ = await check(first)
-            _ = await languages
         }
     }
 
-    func play(meta: Meta, video: Video?, stream: StreamItem, url: URL, alternatives: [StreamItem], audioLanguages: String?) {
+    func play(meta: Meta, video: Video?, stream: StreamItem, url: URL, alternatives: [StreamItem]) {
         let videoId = video?.id ?? meta.id
         watch.rememberStream(stream, metaId: meta.id, videoId: videoId)
         playback = PlaybackRequest(
             meta: meta, video: video, stream: stream, url: url, alternatives: alternatives,
             startAt: watch.resumePosition(metaId: meta.id, videoId: videoId),
-            audioLanguages: audioLanguages
+            audioLanguages: audioLanguages(original: originalLanguages.known(meta) ?? OriginalLanguage.guess(meta)),
+            languageLookup: languageLookup(for: meta)
         )
     }
 
-    /// mpv `alang` for a title: its original language when that setting is on (with the
-    /// manual list as a fallback), otherwise the manual list.
-    /// `audioLanguages`, but Play doesn't wait more than a few seconds for the lookup. It
-    /// still finishes in the background, so the next episode has the answer.
-    func boundedAudioLanguages(for meta: Meta) async -> String? {
-        let manual = settings.preferredAudioLanguages.trimmingCharacters(in: .whitespaces)
-        var fallback: String? = manual.isEmpty ? nil : manual
-        if settings.preferOriginalAudio, meta.isAnimeLike {
-            fallback = (languageCodes("jpn") + (manual.isEmpty ? [] : [manual])).joined(separator: ",")
+    /// Starts looking up the title's original language, if it's needed and not known yet.
+    func lookUpLanguage(for meta: Meta) {
+        guard settings.preferOriginalAudio else { return }
+        Task { _ = await originalLanguages.find(meta) }
+    }
+
+    /// For the player to wait on; nil when there's nothing to find out.
+    private func languageLookup(for meta: Meta) -> Task<String?, Never>? {
+        guard settings.preferOriginalAudio, meta.imdbId != nil, originalLanguages.known(meta) == nil else { return nil }
+        return Task {
+            guard let code = await originalLanguages.find(meta) else { return nil }
+            return audioLanguages(original: code)
         }
-        return await withinTime(5, fallback: fallback) { [self] in await audioLanguages(for: meta) }
     }
 
-    func audioLanguages(for meta: Meta) async -> String? {
-        let key = "\(settings.preferOriginalAudio)|\(settings.preferredAudioLanguages)|\(meta.id)"
-        if let hit = languageCache[key] { return hit }
-        let result = await lookUpAudioLanguages(for: meta)
-        // Only answers are kept: a lookup that failed (Wikidata stalls now and then) is tried
-        // again next time instead of leaving every episode on the file's default track.
-        if result != nil { languageCache[key] = result }
-        return result
-    }
-
-    func lookUpAudioLanguages(for meta: Meta) async -> String? {
+    /// mpv `alang`: the title's original language when that setting is on, then the
+    /// preferred languages from Settings.
+    func audioLanguages(original: String?) -> String? {
         let manual = settings.preferredAudioLanguages.trimmingCharacters(in: .whitespaces)
-        guard settings.preferOriginalAudio else { return manual.isEmpty ? nil : manual }
-        guard let code = await DiscoveryService.originalLanguage(of: meta) else { return manual.isEmpty ? nil : manual }
-        var codes = languageCodes(code)
+        var codes = settings.preferOriginalAudio ? original.map(languageCodes) ?? [] : []
         if !manual.isEmpty { codes.append(manual) }
         var seen = Set<String>()
-        return codes.filter { seen.insert($0).inserted }.joined(separator: ",")
+        codes = codes.filter { seen.insert($0).inserted }
+        return codes.isEmpty ? nil : codes.joined(separator: ",")
     }
 
     func nextVideo(in meta: Meta, after video: Video?) -> Video? {

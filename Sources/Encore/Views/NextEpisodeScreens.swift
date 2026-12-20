@@ -63,29 +63,88 @@ struct AirCountdown: Equatable {
 }
 
 /// The light that swings along a thin line while something loads (the connecting
-/// screen's, and the Coming up screen's).
+/// screen's, and the Coming up screen's). macOS moves it, not the app: it keeps swinging
+/// while the app is busy opening the player or drawing the first frame. Every copy keeps
+/// the same time, so the player's start cover carries on exactly where the loading screen was.
 struct SwingLine: View {
     var width: CGFloat = 132
     var light: CGFloat = 48
 
     var body: some View {
-        TimelineView(.animation) { context in
-            let center = ConnectingView.swing(at: context.date.timeIntervalSinceReferenceDate)
-            ZStack(alignment: .leading) {
-                Rectangle().fill(.white.opacity(0.10))
-                Rectangle()
-                    .fill(LinearGradient(colors: [.white.opacity(0), .white.opacity(0.8), .white.opacity(0)],
-                                         startPoint: .leading, endPoint: .trailing))
-                    .frame(width: light)
-                    .offset(x: center * width - light / 2)
-            }
-            .frame(width: width, height: 2)
-            // The line fades out at both ends, so the light dims softly as it turns there.
-            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.18),
-                                         .init(color: .black, location: 0.82), .init(color: .clear, location: 1)],
-                                 startPoint: .leading, endPoint: .trailing))
-        }
-        .frame(width: width, height: 2)
+        SwingLineLayer(light: light).frame(width: width, height: 2)
+    }
+}
+
+private struct SwingLineLayer: NSViewRepresentable {
+    var light: CGFloat
+
+    func makeNSView(context: Context) -> SwingLineView { SwingLineView() }
+    func updateNSView(_ view: SwingLineView, context: Context) { view.light = light }
+}
+
+final class SwingLineView: NSView {
+    var light: CGFloat = 48 { didSet { if light != oldValue { needsLayout = true } } }
+
+    private let track = CALayer()
+    private let glow = CAGradientLayer()
+    private let ends = CAGradientLayer()
+    /// When every light's first swing began.
+    private static let epoch = CACurrentMediaTime()
+    /// Where the light is along the line, 60 times over one swing there and back.
+    private static let stops: [Double] = (0...60).map { ConnectingView.swing(at: Double($0) / 60 * ConnectingView.swingPeriod) }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        let root = CALayer()
+        layer = root
+        wantsLayer = true
+        track.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
+        glow.colors = [0, 0.8, 0].map { NSColor.white.withAlphaComponent($0).cgColor }
+        glow.startPoint = CGPoint(x: 0, y: 0.5)
+        glow.endPoint = CGPoint(x: 1, y: 0.5)
+        // The line fades out at both ends, so the light dims softly as it turns there.
+        ends.colors = [0, 1, 1, 0].map { NSColor.black.withAlphaComponent($0).cgColor }
+        ends.locations = [0, 0.18, 0.82, 1]
+        ends.startPoint = CGPoint(x: 0, y: 0.5)
+        ends.endPoint = CGPoint(x: 1, y: 0.5)
+        root.addSublayer(track)
+        root.addSublayer(glow)
+        root.mask = ends
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { needsLayout = true } // an animation is dropped when its view leaves a window
+    }
+
+    override func layout() {
+        super.layout()
+        guard let layer, window != nil, bounds.width > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        track.frame = bounds
+        ends.frame = bounds
+        glow.bounds = CGRect(x: 0, y: 0, width: light, height: bounds.height)
+        glow.position = CGPoint(x: 0, y: bounds.midY)
+        let swing = CAKeyframeAnimation(keyPath: "position.x")
+        swing.values = Self.stops.map { $0 * bounds.width }
+        swing.calculationMode = .linear
+        swing.duration = ConnectingView.swingPeriod
+        swing.repeatCount = .infinity
+        swing.isRemovedOnCompletion = false
+        swing.beginTime = layer.convertTime(Self.epoch, from: nil)
+        glow.add(swing, forKey: "swing")
+        CATransaction.commit()
+    }
+
+    /// Where the light is now (for checking that copies agree), from 0 to 1.
+    var lightPosition: Double? {
+        guard bounds.width > 0, let x = glow.presentation()?.position.x else { return nil }
+        return x / bounds.width
     }
 }
 

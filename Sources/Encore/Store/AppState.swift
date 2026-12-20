@@ -111,6 +111,9 @@ struct PlaybackRequest: Identifiable {
     var startAt: Double?
     /// mpv `alang` list for this title, e.g. "jpn,ja" for original-language audio.
     var audioLanguages: String?
+    /// The original language wasn't known yet (`audioLanguages` goes by a guess): the list
+    /// once it is, or nil if it can't be found.
+    var languageLookup: Task<String?, Never>?
     /// Recognises files that belong to a different season/entry, for the after-open check.
     var matcher: EpisodeMatcher = .none
     /// Started from the player going on to the next episode (the cover says "Coming up").
@@ -179,7 +182,8 @@ final class AppState {
     /// Streams that didn't work lately, by link: why, and when. The stream pickers mark
     /// them so a dead one isn't picked again by mistake (see `noteStreamFailed`).
     var streamFailures: [String: (reason: String, at: Date)] = [:]
-    @ObservationIgnored var languageCache: [String: String?] = [:]
+    /// The language each title was made in (looked up once, then saved).
+    @ObservationIgnored let originalLanguages = OriginalLanguages(defaults: isTestRun ? nil : .standard)
 
     var client: AddonClient?
     var manifest: Manifest?
@@ -773,6 +777,9 @@ func languageCodes(_ code: String) -> [String] {
     case "rum", "ron": codes += ["ron", "rum"]
     case "gre", "ell": codes += ["ell", "gre"]
     case "cze", "ces": codes += ["ces", "cze"]
+    case "ice", "isl": codes += ["isl", "ice"]
+    case "may", "msa": codes += ["msa", "may"]
+    case "slo", "slk": codes += ["slk", "slo"]
     default: break
     }
     var seen = Set<String>()

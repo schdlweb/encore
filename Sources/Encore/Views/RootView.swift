@@ -325,11 +325,14 @@ struct ConnectingView: View {
     private let trackWidth: CGFloat = 132
     private let light: CGFloat = 48
 
+    /// How long the light takes to swing there and back.
+    nonisolated static let swingPeriod = 2.4
+
     /// Where the light's middle is at time `t`, from 0 (the line's left end) to 1 (its
     /// right): side to side and back every 2.4 s on a sine curve, so it slows into each
     /// turn and leaves it again without stopping.
     nonisolated static func swing(at t: Double) -> Double {
-        let p = t.truncatingRemainder(dividingBy: 2.4) / 2.4
+        let p = t.truncatingRemainder(dividingBy: swingPeriod) / swingPeriod
         return (1 - cos(2 * .pi * p)) / 2
     }
 

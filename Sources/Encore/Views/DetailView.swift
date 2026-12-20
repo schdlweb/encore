@@ -64,13 +64,13 @@ struct DetailView: View {
             let current = meta
             app.prewarm(meta: current, video: app.resumeTarget(for: current).video)
             async let rel = DiscoveryService.related(to: current)
-            async let lang = DiscoveryService.originalLanguage(of: current)
+            async let lang = app.originalLanguages.find(current)
             async let extraCast = current.cast.isEmpty ? DiscoveryService.cast(for: current) : []
             async let details = current.isSeriesLike ? DiscoveryService.episodeDetails(for: current) : DiscoveryService.EpisodeDetails()
             fallbackCast = await extraCast
             related = await rel
             relatedLoading = false
-            originalLanguage = await lang
+            originalLanguage = await lang ?? OriginalLanguage.guess(current)
             episodeDetails = await details
         }
     }

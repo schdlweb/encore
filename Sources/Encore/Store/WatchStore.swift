@@ -60,7 +60,7 @@ struct StreamChoice: Codable, Hashable {
 /// Audio and subtitle languages picked for a movie or show that differ from what Encore
 /// picks by itself, so every episode (and every later viewing) starts with them.
 struct TrackChoice: Codable, Hashable {
-    /// Audio language (ISO 639-2) picked instead of the original.
+    /// Audio language (ISO 639-2) picked in the player.
     var audio: String?
     /// Subtitle language (ISO 639-2), or `TrackChoice.off`.
     var subtitles: String?

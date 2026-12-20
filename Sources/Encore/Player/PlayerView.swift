@@ -100,6 +100,12 @@ struct PlayerView: View {
     @State var advancing = false
     /// The first frame is up: the start cover (the loading screen's artwork) goes.
     @State var started = false
+    /// The file is open but paused, until it's known which audio to start on.
+    @State var holdingForLanguage = false
+    /// The audio languages to go by, once the original one is found (see `settleLanguage`).
+    @State var foundLanguages: String?
+    /// An audio track was picked by hand.
+    @State var pickedAudio = false
     /// Where the position was when the file opened; moving past it means frames are showing.
     @State var openedAt: Double?
     /// The end screen for an episode that isn't out yet ("You're all caught up").
@@ -220,6 +226,7 @@ struct PlayerView: View {
         // Going on to the next episode was cancelled: Next episode works again.
         .onChange(of: player?.fileLoaded ?? false) { _, loaded in
             if loaded, openedAt == nil { openedAt = player?.position ?? 0 }
+            if loaded, let player { settleLanguage(player) }
         }
         .onChange(of: player.map(showingFrames) ?? false) { _, showing in
             if showing, !started { DispatchQueue.main.async { reveal() } }
@@ -311,7 +318,7 @@ struct PlayerView: View {
     /// Playing (the position has moved on since the file opened), or paused with the file
     /// ready: either way there's a picture, so the start cover can go.
     func showingFrames(_ p: MPVController) -> Bool {
-        guard p.fileLoaded, !p.buffering, !p.seeking, let from = openedAt else { return false }
+        guard !holdingForLanguage, p.fileLoaded, !p.buffering, !p.seeking, let from = openedAt else { return false }
         return p.position > from + 0.15 || p.paused
     }
 
@@ -362,6 +369,10 @@ struct PlayerView: View {
                 next: nextVideo.map { next in { playNext(next) } }
             )
         )
+        if languageUnsettled {
+            holdingForLanguage = true
+            p.setPaused(true)
+        }
         p.load(url: currentURL.absoluteString, headers: stream.requestHeaders, startAt: request.startAt,
                audioLanguages: audioLanguages)
         // Quitting never makes this view disappear; the app runs the teardown itself.

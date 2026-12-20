@@ -1,6 +1,6 @@
 import Foundation
 
-/// People, related titles and original language, from two free, keyless sources:
+/// People and related titles, from two free, keyless sources:
 ///  - Wikidata (query.wikidata.org): filmographies, franchises, sequels, directors'
 ///    other work and original language, all keyed by IMDb id.
 ///  - AniList (graphql.anilist.co): voice-actor roles, anime relations and
@@ -22,7 +22,7 @@ enum DiscoveryService {
         var sections: [Section]
     }
 
-    private static let session: URLSession = {
+    static let session: URLSession = {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 15
         return URLSession(configuration: cfg)
@@ -595,32 +595,6 @@ enum DiscoveryService {
             guard let va = e.voiceActors?.first, let name = va.name?.full, seen.insert(name).inserted else { return nil }
             return CastMember(name: name, character: e.node?.name?.full, photo: va.image?.large)
         }
-    }
-
-    // MARK: Original language
-
-    /// ISO 639-2 code of the title's original language, best effort.
-    static func originalLanguage(of meta: Meta) async -> String? {
-        if let imdb = meta.imdbId {
-            let q = "SELECT ?code WHERE { ?w wdt:P345 \(sparqlString(imdb)); wdt:P364 ?l. ?l wdt:P219 ?code } LIMIT 1"
-            if let code = await sparql(q)?.first?["code"] { return code }
-        }
-        if meta.isAnimeLike { return "jpn" }
-        return meta.country.flatMap(languageForCountry)
-    }
-
-    private static func languageForCountry(_ raw: String) -> String? {
-        let c = raw.lowercased()
-        if c.count == 3, Locale.LanguageCode(c).isISOLanguage { return c } // already a language code ("jpn")
-        let table: [(String, String)] = [
-            ("japan", "jpn"), ("jp", "jpn"), ("korea", "kor"), ("kr", "kor"), ("china", "chi"), ("cn", "chi"),
-            ("taiwan", "chi"), ("tw", "chi"), ("hong kong", "chi"), ("hk", "chi"), ("thailand", "tha"), ("th", "tha"),
-            ("philippines", "fil"), ("ph", "fil"), ("india", "hin"), ("in", "hin"), ("france", "fre"), ("fr", "fre"),
-            ("spain", "spa"), ("es", "spa"), ("mexico", "spa"), ("germany", "ger"), ("de", "ger"), ("italy", "ita"),
-            ("it", "ita"), ("brazil", "por"), ("br", "por"), ("united states", "eng"), ("usa", "eng"), ("us", "eng"),
-            ("united kingdom", "eng"), ("uk", "eng"), ("gb", "eng"), ("canada", "eng"), ("australia", "eng"),
-        ]
-        return table.first { c == $0.0 || c.hasPrefix($0.0) }?.1
     }
 
     // MARK: Plumbing
