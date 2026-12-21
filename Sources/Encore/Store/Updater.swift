@@ -3,7 +3,7 @@ import CryptoKit
 import Foundation
 import Observation
 
-/// Updates from GitHub releases (github.com/schdlweb/encore): checks the latest release,
+/// Updates from GitHub releases (github.com/pgwn/encore): checks the latest release,
 /// downloads its Encore.zip, swaps the app in place and relaunches. Downloads made by the
 /// app itself aren't quarantined, so there's no Gatekeeper prompt after the first install.
 ///
@@ -14,7 +14,7 @@ import Observation
 @Observable
 @MainActor
 final class Updater {
-    static let repo = "schdlweb/encore"
+    static let repo = "pgwn/encore"
 
     struct Release: Equatable {
         let version: String

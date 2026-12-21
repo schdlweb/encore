@@ -8,7 +8,7 @@ cd "${0:A:h}/.."
 export DEVELOPER_DIR=/Library/Developer/CommandLineTools
 
 CONFIG=${1:-release}
-VERSION=$(cat VERSION) # bumped by scripts/release.sh
+VERSION=$(cat VERSION)
 OUT=build.nosync # ".nosync": iCloud Drive leaves it alone (it was making "Encore 2.app" copies)
 # Build and sign outside Documents: iCloud/Finder keep adding extended attributes
 # there, which codesign rejects. The signed bundle is copied in at the end.

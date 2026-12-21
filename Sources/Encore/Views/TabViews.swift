@@ -452,7 +452,7 @@ struct OnboardingView: View {
     }
 }
 
-/// The connected addon, Fusion-style: name, version and what it provides, with Configure
+/// The connected addon: name, version and what it provides, with Configure
 /// (the addon's own settings page) and Copy Link.
 struct AddonRow: View {
     let manifest: Manifest

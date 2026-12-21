@@ -1,7 +1,7 @@
 # Encore
 
 A native macOS player for Stremio addons — built for an AIOStreams manifest — with an
-Apple TV / Fusion-style interface and an mpv playback engine.
+Apple TV-style interface and an mpv playback engine.
 
 ## Build & run
 
@@ -120,16 +120,6 @@ Everything is in `~/Library/Application Support/Encore/`:
 If one of the first two can't be read, or has entries that can't, Encore copies it to
 `<name>.unreadable-<date>.json` before saving anything, and loads whatever entries are
 intact. Progress is also saved when you quit with something playing.
-
-## Releasing
-
-```sh
-./scripts/release.sh "Notes"        # patch bump; also: minor, major, or an exact version
-```
-
-Needs a clean working tree on `main`. It runs the tests, bumps `VERSION`, packages, commits
-just the version bump, tags, pushes and creates the GitHub release. The packaged app's
-minimum macOS is set to the major version the bundled libraries were built for.
 
 ## Testing
 
